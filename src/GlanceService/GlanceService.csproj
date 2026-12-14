@@ -10,7 +10,6 @@
     <RootNamespace>Glance.Service</RootNamespace>
     <AssemblyName>GlanceService</AssemblyName>
     <SelfContained>true</SelfContained>
-    <InvariantGlobalization>true</InvariantGlobalization>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 

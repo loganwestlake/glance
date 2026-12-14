@@ -13,7 +13,6 @@
     <ApplicationIcon>Assets\glance.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <StartupObject>Glance.Tray.Program</StartupObject>
-    <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
 
   <!-- The UI is written in C# only (no XAML), so it builds the normal way on Windows and, for compile
