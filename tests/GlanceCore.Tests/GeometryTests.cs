@@ -75,45 +75,91 @@ public class GeometryTests
     [Fact]
     public void TickForPose_DeadZone_IsNull() => Assert.Null(FaceGeometry.TickForPose(0.05f, 0.05f));
 
-    [Fact]
-    public void Liveness_FlatPhotoUnderPerspective_IsNotLive()
+    // ---------- liveness under realistic webcam noise ----------
+
+    static readonly Random Rng = new(12345);
+
+    static double Gauss(double sd)
     {
-        var flat = Project(0);
-        var rng = new Random(7);
-        var live = new LivenessAnalyzer();
-        for (int i = 0; i < 30; i++)
+        double u1 = 1 - Rng.NextDouble(), u2 = Rng.NextDouble();
+        return sd * Math.Sqrt(-2 * Math.Log(u1)) * Math.Cos(2 * Math.PI * u2);
+    }
+
+    static PointF Jitter(PointF p, double sd) => new((float)(p.X + Gauss(sd)), (float)(p.Y + Gauss(sd)));
+
+    static Landmarks Noisy(Landmarks l, double sd) =>
+        new(Jitter(l.RightEye, sd), Jitter(l.LeftEye, sd), Jitter(l.Nose, sd), Jitter(l.MouthRight, sd), Jitter(l.MouthLeft, sd));
+
+    // A photo is one fixed 2D picture of a frontal face (eye distance ≈ 64 px, typical laptop webcam distance).
+    static Landmarks FlatFace() => Project(0, 0, 64);
+
+    static Landmarks Homography(Landmarks l, double angle, double scale, double tilt, double tx)
+    {
+        PointF H(PointF p)
         {
-            // Photo waved around: rotation, scale, translation and perspective tilt + 0.5px noise.
-            double a = (rng.NextDouble() - 0.5) * 0.6, s = 0.8 + rng.NextDouble() * 0.4;
-            double px = (rng.NextDouble() - 0.5) * 0.0015, py = (rng.NextDouble() - 0.5) * 0.0015;
-            double tx = rng.Next(-60, 60), ty = rng.Next(-40, 40);
-            PointF H(PointF p)
-            {
-                double x = p.X - 320, y = p.Y - 240;
-                double w = 1 + px * x + py * y;
-                double X = s * (Math.Cos(a) * x - Math.Sin(a) * y) + tx;
-                double Y = s * (Math.Sin(a) * x + Math.Cos(a) * y) + ty;
-                return new PointF((float)(X / w + 320 + (rng.NextDouble() - 0.5)), (float)(Y / w + 240 + (rng.NextDouble() - 0.5)));
-            }
-            live.Add(new Landmarks(H(flat.RightEye), H(flat.LeftEye), H(flat.Nose), H(flat.MouthRight), H(flat.MouthLeft)));
+            double x = p.X - 320, y = p.Y - 240;
+            double w = 1 + tilt * x;
+            double X = scale * (Math.Cos(angle) * x - Math.Sin(angle) * y) + tx;
+            double Y = scale * (Math.Sin(angle) * x + Math.Cos(angle) * y);
+            return new PointF((float)(X / w + 320), (float)(Y / w + 240));
         }
-        Assert.False(live.IsLive);
+        return new Landmarks(H(l.RightEye), H(l.LeftEye), H(l.Nose), H(l.MouthRight), H(l.MouthLeft));
+    }
+
+    [Theory]
+    [InlineData(0.5)]
+    [InlineData(1.0)]
+    [InlineData(1.5)]
+    public void Liveness_StillPhoto_WithWebcamNoise_NeverLive(double sd)
+    {
+        for (int trial = 0; trial < 30; trial++)
+        {
+            var live = new LivenessAnalyzer();
+            for (int i = 0; i < 120; i++) live.Add(Noisy(FlatFace(), sd));
+            Assert.False(live.IsLive, $"trial {trial} sd {sd}");
+        }
     }
 
     [Fact]
-    public void Liveness_RealHeadSmallTurns_IsLive()
+    public void Liveness_HandMovedTiltedPhoto_WithNoise_NeverLive()
+    {
+        for (int trial = 0; trial < 30; trial++)
+        {
+            var live = new LivenessAnalyzer();
+            for (int i = 0; i < 120; i++)
+                live.Add(Noisy(Homography(FlatFace(), Math.Sin(i / 5.0) * 0.17, 1 + 0.1 * Math.Sin(i / 7.0),
+                    0.0008 * Math.Sin(i / 4.0), Math.Sin(i / 3.0) * 20), 1.0));
+            Assert.False(live.IsLive, $"trial {trial}");
+        }
+    }
+
+    [Fact]
+    public void Liveness_RealHeadTurning_WithNoise_IsLive()
+    {
+        int passes = 0;
+        for (int trial = 0; trial < 30; trial++)
+        {
+            var live = new LivenessAnalyzer();
+            for (int i = 0; i < 60; i++) live.Add(Noisy(Project((float)(12 * Math.Sin(i / 8.0)), 0, 64), 1.0));
+            if (live.IsLive) passes++;
+        }
+        Assert.True(passes >= 27, $"only {passes}/30 live");
+    }
+
+    [Fact]
+    public void Liveness_RealHeadSmallTurns_NoNoise_IsLive()
     {
         var live = new LivenessAnalyzer();
-        foreach (var yaw in new[] { 0f, 3f, 6f, 9f, 6f, 3f, 0f, -3f, -6f, -9f })
+        foreach (var yaw in new[] { 0f, 0, 0, 0, 0, 3, 6, 9, 12, 12, 12, 12, 9, 6, 3 })
             live.Add(Project(yaw));
         Assert.True(live.IsLive);
     }
 
     [Fact]
-    public void Liveness_PerfectlyStillHead_IsNotLiveYet()
+    public void Liveness_PerfectlyStillHead_IsNotLive()
     {
         var live = new LivenessAnalyzer();
-        for (int i = 0; i < 10; i++) live.Add(Project(0));
+        for (int i = 0; i < 60; i++) live.Add(Noisy(Project(0, 0, 64), 1.0));
         Assert.False(live.IsLive);
     }
 
@@ -121,9 +167,11 @@ public class GeometryTests
     public void Liveness_Reset_Clears()
     {
         var live = new LivenessAnalyzer();
-        foreach (var yaw in new[] { -10f, 10f, -10f, 10f }) live.Add(Project(yaw));
+        foreach (var yaw in new[] { 0f, 0, 0, 0, 0, 6, 12, 15, 15, 15, 15, 15 }) live.Add(Project(yaw));
         Assert.True(live.IsLive);
         live.Reset();
+        Assert.False(live.IsLive);
+        for (int i = 0; i < 10; i++) live.Add(Project(0));
         Assert.False(live.IsLive);
     }
 }
