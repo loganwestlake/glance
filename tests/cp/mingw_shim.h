@@ -52,10 +52,6 @@
 inline HRESULT SizeTToUShort(size_t v, USHORT* out) { if (v > 0xFFFF) return E_INVALIDARG; *out = (USHORT)v; return S_OK; }
 #include <initguid.h>
 #include <credentialprovider.h>
-#ifndef CPFG_CREDENTIAL_PROVIDER_LOGO
-DEFINE_GUID(CPFG_CREDENTIAL_PROVIDER_LOGO, 0x2d837775, 0xf6cd, 0x464e, 0xa7, 0x45, 0x48, 0x2f, 0xd0, 0xb4, 0x74, 0x93);
-DEFINE_GUID(CPFG_CREDENTIAL_PROVIDER_LABEL, 0x286bbff3, 0xbad4, 0x438f, 0xb0, 0x07, 0x79, 0xb7, 0x26, 0x7c, 0x3d, 0x48);
-#endif
 #ifndef CRED_PACK_WOW_BUFFER
 #define CRED_PACK_WOW_BUFFER 0x2
 #endif

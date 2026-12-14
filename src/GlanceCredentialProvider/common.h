@@ -1,6 +1,7 @@
 // Glance tile fields and the text it shows.
 #pragma once
 #include "helpers.h"
+#include <shlguid.h> // CPFG_CREDENTIAL_PROVIDER_LOGO / _LABEL
 
 enum GLANCE_FIELD_ID
 {
