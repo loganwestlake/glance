@@ -1,0 +1,118 @@
+namespace Glance.Core.Auth;
+
+/// <summary>Runs one face unlock attempt: camera → match → liveness → (High) head-turn challenge → credential.</summary>
+public sealed class Authenticator
+{
+    public const string MsgLooking = "Looking for you…";
+    public const string MsgMove = "Move your head slightly";
+    public const string MsgTurn = "Turn your head slightly left";
+    public const string MsgUnlocking = "Unlocking…";
+
+    const float ChallengeTurn = 0.25f;
+    const float ChallengeReturn = 0.12f;
+
+    readonly Func<GlanceSettings> _settings;
+    readonly Func<IReadOnlyList<FaceTemplate>> _templates;
+    readonly ICredentialVault _vault;
+    readonly Func<IFaceSensor> _sensorFactory;
+    readonly Func<long> _nowMs;
+    readonly Action<string>? _log;
+
+    public Authenticator(Func<GlanceSettings> settings, Func<IReadOnlyList<FaceTemplate>> templates,
+        ICredentialVault vault, Func<IFaceSensor> sensorFactory, Func<long> nowMs, Action<string>? log = null)
+    {
+        _settings = settings;
+        _templates = templates;
+        _vault = vault;
+        _sensorFactory = sensorFactory;
+        _nowMs = nowMs;
+        _log = log;
+    }
+
+    /// <summary>Ready = enabled, a face enrolled and a password stored.</summary>
+    public bool IsReady() => _settings().Enabled && _templates().Count > 0 && _vault.Load() is not null;
+
+    public Task<AuthResult> AuthenticateAsync(int? timeoutMs, Action<AuthStatus> onStatus, CancellationToken ct) =>
+        Task.Run(() => Authenticate(timeoutMs, onStatus, ct));
+
+    AuthResult Authenticate(int? timeoutMs, Action<AuthStatus> onStatus, CancellationToken ct)
+    {
+        var settings = _settings().Normalized();
+        if (!settings.Enabled) return Fail(AuthReasons.Disabled);
+        var templates = _templates();
+        var credential = _vault.Load();
+        if (templates.Count == 0 || credential is null) return Fail(AuthReasons.NotEnrolled);
+
+        string? lastMessage = null;
+        void Status(string state, string msg)
+        {
+            if (msg == lastMessage) return;
+            lastMessage = msg;
+            onStatus(new AuthStatus(state, msg));
+        }
+
+        using var sensor = _sensorFactory();
+        try
+        {
+            if (!sensor.TryOpen(settings.CameraIndex)) return Fail(AuthReasons.NoCamera);
+            Status("scan", MsgLooking);
+
+            long deadline = _nowMs() + Math.Clamp(timeoutMs ?? settings.AttemptTimeoutMs, 1000, 15000);
+            var scores = new List<float>();
+            var liveness = new LivenessAnalyzer();
+            bool sawFace = false, matched = false, live = false;
+            bool high = settings.Strictness == Strictness.High;
+            var neutral = new List<float>();
+            bool turned = false, challengeDone = !high;
+
+            while (_nowMs() < deadline)
+            {
+                ct.ThrowIfCancellationRequested();
+                var obs = sensor.Next();
+                if (obs is null) return Fail(AuthReasons.NoCamera);
+                if (obs.Face is null || obs.Embedding is null) continue;
+                sawFace = true;
+
+                scores.Add(TemplateStore.BestScore(obs.Embedding, templates));
+                liveness.Add(obs.Face.Landmarks);
+                matched = FaceMatcher.Decide(scores, settings.Strictness);
+                live = !settings.RequireLiveness || liveness.IsLive;
+
+                if (high && !challengeDone)
+                {
+                    float yaw = FaceGeometry.EstimatePose(obs.Face.Landmarks).Yaw;
+                    if (neutral.Count < 3) neutral.Add(yaw);
+                    else
+                    {
+                        float d = MathF.Abs(yaw - neutral.Average());
+                        if (d >= ChallengeTurn) turned = true;
+                        else if (turned && d <= ChallengeReturn) challengeDone = true;
+                    }
+                }
+
+                if (!matched) continue;
+                if (!live) { Status("move", MsgMove); continue; }
+                if (!challengeDone) { Status("turn", MsgTurn); continue; }
+
+                Status("unlock", MsgUnlocking);
+                if (!_vault.Verify(credential)) return Fail(AuthReasons.PasswordChanged);
+                return new AuthResult(true, AuthReasons.Ok, credential.User, credential.Domain, credential.Password);
+            }
+
+            if (!sawFace) return Fail(AuthReasons.NoFace);
+            if (matched) return Fail(AuthReasons.LivenessFailed);
+            return Fail(AuthReasons.NotRecognized);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception e)
+        {
+            _log?.Invoke($"Authentication error: {e.GetType().Name}: {e.Message}");
+            return Fail(AuthReasons.Error);
+        }
+    }
+
+    static AuthResult Fail(string reason) => new(false, reason);
+}

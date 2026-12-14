@@ -1,0 +1,238 @@
+using System.Drawing;
+using Glance.Core;
+using Glance.Core.Auth;
+
+namespace GlanceCore.Tests;
+
+sealed class FakeClock
+{
+    public long Now;
+}
+
+sealed class FakeSensor : IFaceSensor
+{
+    readonly FakeClock _clock;
+    readonly Func<int, FaceObservation?> _frames;
+    int _i;
+    public bool CanOpen = true;
+    public bool Opened, Disposed;
+
+    public FakeSensor(FakeClock clock, Func<int, FaceObservation?> frames)
+    {
+        _clock = clock;
+        _frames = frames;
+    }
+
+    public bool TryOpen(int cameraIndex) => Opened = CanOpen;
+
+    public FaceObservation? Next()
+    {
+        _clock.Now += 33;
+        return _frames(_i++);
+    }
+
+    public void Dispose() => Disposed = true;
+}
+
+sealed class FakeVault : ICredentialVault
+{
+    public StoredCredential? Stored = new("logan", "LAPTOP", "pw");
+    public bool Valid = true;
+    public StoredCredential? Load() => Stored;
+    public void Save(StoredCredential c) => Stored = c;
+    public void Clear() => Stored = null;
+    public bool Verify(StoredCredential c) => Valid;
+}
+
+public class AuthenticatorTests
+{
+    static readonly float[] Me = { 1f, 0f, 0f };
+    static readonly float[] Stranger = { 0f, 1f, 0f };
+    static readonly FaceTemplate[] Enrolled = { new("Default", new[] { Me }) };
+
+    // Real-looking 3D head landmarks for a given yaw (see GeometryTests for the model).
+    static Landmarks Head(float yawDeg)
+    {
+        double y = yawDeg * Math.PI / 180;
+        (float, float, float)[] m = { (-0.5f, 0, 0), (0.5f, 0, 0), (0, 0.45f, -0.5f), (-0.4f, 0.9f, 0), (0.4f, 0.9f, 0) };
+        var p = m.Select(v =>
+        {
+            double x1 = v.Item1 * Math.Cos(y) + v.Item3 * Math.Sin(y);
+            double z1 = -v.Item1 * Math.Sin(y) + v.Item3 * Math.Cos(y);
+            double d = 6 + z1;
+            return new PointF((float)(320 + 600 * x1 / d), (float)(240 + 600 * v.Item2 / d));
+        }).ToArray();
+        return new Landmarks(p[0], p[1], p[2], p[3], p[4]);
+    }
+
+    static FaceObservation Obs(float[] emb, float yaw) =>
+        new(new DetectedFace(new RectangleF(200, 100, 200, 200), Head(yaw), 0.95f), emb);
+
+    static readonly float[] Wobble = { 0, 3, 6, 9, 6, 3, 0, -3, -6, -9 };
+    static FaceObservation MovingMe(int i) => Obs(Me, Wobble[i % Wobble.Length]);
+
+    static (Authenticator auth, FakeSensor sensor, FakeVault vault, List<AuthStatus> statuses) Make(
+        Func<int, FaceObservation?> frames, GlanceSettings? settings = null, IReadOnlyList<FaceTemplate>? templates = null)
+    {
+        var clock = new FakeClock();
+        var sensor = new FakeSensor(clock, frames);
+        var vault = new FakeVault();
+        var s = settings ?? new GlanceSettings();
+        var auth = new Authenticator(() => s, () => templates ?? Enrolled, vault, () => sensor, () => clock.Now);
+        return (auth, sensor, vault, new List<AuthStatus>());
+    }
+
+    static Task<AuthResult> Run(Authenticator a, List<AuthStatus> st) => a.AuthenticateAsync(null, st.Add, default);
+
+    [Fact]
+    public async Task Authenticate_MovingEnrolledFace_ReturnsOkWithCredential()
+    {
+        var (auth, sensor, _, st) = Make(MovingMe);
+        var r = await Run(auth, st);
+        Assert.True(r.Success);
+        Assert.Equal(AuthReasons.Ok, r.Reason);
+        Assert.Equal("logan", r.User);
+        Assert.Equal("LAPTOP", r.Domain);
+        Assert.Equal("pw", r.Password);
+        Assert.True(sensor.Disposed);
+        Assert.Contains(st, s => s.Message == "Looking for you…");
+    }
+
+    [Fact]
+    public async Task Authenticate_NoCamera_ReturnsNoCamera()
+    {
+        var (auth, sensor, _, st) = Make(MovingMe);
+        sensor.CanOpen = false;
+        var r = await Run(auth, st);
+        Assert.False(r.Success);
+        Assert.Equal(AuthReasons.NoCamera, r.Reason);
+        Assert.Null(r.Password);
+    }
+
+    [Fact]
+    public async Task Authenticate_CameraStopsDelivering_ReturnsNoCamera()
+    {
+        var (auth, _, _, st) = Make(_ => null);
+        Assert.Equal(AuthReasons.NoCamera, (await Run(auth, st)).Reason);
+    }
+
+    [Fact]
+    public async Task Authenticate_Disabled_ReturnsDisabled()
+    {
+        var (auth, sensor, _, st) = Make(MovingMe, new GlanceSettings { Enabled = false });
+        Assert.Equal(AuthReasons.Disabled, (await Run(auth, st)).Reason);
+        Assert.False(sensor.Opened);
+    }
+
+    [Fact]
+    public async Task Authenticate_NoTemplates_ReturnsNotEnrolled()
+    {
+        var (auth, _, _, st) = Make(MovingMe, templates: Array.Empty<FaceTemplate>());
+        Assert.Equal(AuthReasons.NotEnrolled, (await Run(auth, st)).Reason);
+    }
+
+    [Fact]
+    public async Task Authenticate_NoPasswordStored_ReturnsNotEnrolled()
+    {
+        var (auth, _, vault, st) = Make(MovingMe);
+        vault.Stored = null;
+        Assert.Equal(AuthReasons.NotEnrolled, (await Run(auth, st)).Reason);
+    }
+
+    [Fact]
+    public async Task Authenticate_StillPhotoOfMe_ReturnsLivenessFailed()
+    {
+        var (auth, _, _, st) = Make(_ => Obs(Me, 0));
+        var r = await Run(auth, st);
+        Assert.Equal(AuthReasons.LivenessFailed, r.Reason);
+        Assert.Null(r.Password);
+        Assert.Contains(st, s => s.Message == "Move your head slightly");
+    }
+
+    [Fact]
+    public async Task Authenticate_StillFace_LivenessOff_ReturnsOk()
+    {
+        var (auth, _, _, st) = Make(_ => Obs(Me, 0), new GlanceSettings { RequireLiveness = false });
+        Assert.True((await Run(auth, st)).Success);
+    }
+
+    [Fact]
+    public async Task Authenticate_Stranger_ReturnsNotRecognized()
+    {
+        var (auth, _, _, st) = Make(i => Obs(Stranger, Wobble[i % Wobble.Length]));
+        Assert.Equal(AuthReasons.NotRecognized, (await Run(auth, st)).Reason);
+    }
+
+    [Fact]
+    public async Task Authenticate_NoFaceInView_ReturnsNoFace()
+    {
+        var (auth, _, _, st) = Make(_ => new FaceObservation(null, null));
+        Assert.Equal(AuthReasons.NoFace, (await Run(auth, st)).Reason);
+    }
+
+    [Fact]
+    public async Task Authenticate_RespectsTimeout()
+    {
+        int frames = 0;
+        var (auth, _, _, st) = Make(_ => { frames++; return new FaceObservation(null, null); },
+            new GlanceSettings { AttemptTimeoutMs = 2000 });
+        Assert.Equal(AuthReasons.NoFace, (await Run(auth, st)).Reason);
+        Assert.InRange(frames, 2000 / 33 - 1, 2000 / 33 + 1); // fake clock advances 33 ms per frame
+    }
+
+    [Fact]
+    public async Task VerifyStoredCredential_Invalid_ReturnsPasswordChanged()
+    {
+        var (auth, _, vault, st) = Make(MovingMe);
+        vault.Valid = false;
+        var r = await Run(auth, st);
+        Assert.False(r.Success);
+        Assert.Equal(AuthReasons.PasswordChanged, r.Reason);
+        Assert.Null(r.Password);
+    }
+
+    [Fact]
+    public async Task High_RequiresHeadTurnChallenge()
+    {
+        // Wobble of ±9° is live, but never turns far enough for the challenge.
+        var (auth, _, _, st) = Make(MovingMe, new GlanceSettings { Strictness = Strictness.High });
+        var r = await Run(auth, st);
+        Assert.False(r.Success);
+        Assert.Contains(st, s => s.Message == "Turn your head slightly left");
+    }
+
+    [Fact]
+    public async Task High_TurnAndReturn_ReturnsOk()
+    {
+        float[] turn = { 0, 0, 0, 0, 0, 5, 10, 20, 30, 35, 30, 20, 10, 5, 0, 0, 0, 0 };
+        var (auth, _, _, st) = Make(i => Obs(Me, turn[Math.Min(i, turn.Length - 1)]),
+            new GlanceSettings { Strictness = Strictness.High });
+        Assert.True((await Run(auth, st)).Success);
+    }
+
+    [Fact]
+    public async Task Cancellation_StopsAndDisposesSensor()
+    {
+        var (auth, sensor, _, st) = Make(_ => new FaceObservation(null, null), new GlanceSettings { AttemptTimeoutMs = 15000 });
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => auth.AuthenticateAsync(null, st.Add, cts.Token));
+        Assert.True(sensor.Disposed);
+    }
+
+    [Fact]
+    public async Task SensorThrows_ReturnsError()
+    {
+        var (auth, _, _, st) = Make(_ => throw new InvalidOperationException("boom"));
+        Assert.Equal(AuthReasons.Error, (await Run(auth, st)).Reason);
+    }
+
+    [Fact]
+    public void AuthEvent_SerializesFlat()
+    {
+        var json = System.Text.Json.JsonSerializer.Serialize(AuthEvent.FromResult(new AuthResult(true, "Ok", "u", "d", "p\"w")), PipeProtocol.Json);
+        Assert.Equal("{\"kind\":\"result\",\"success\":true,\"reason\":\"Ok\",\"user\":\"u\",\"domain\":\"d\",\"password\":\"p\\u0022w\"}", json);
+        var st = System.Text.Json.JsonSerializer.Serialize(AuthEvent.FromStatus(new AuthStatus("scan", "Looking for you…")), PipeProtocol.Json);
+        Assert.Equal("{\"kind\":\"status\",\"state\":\"scan\",\"message\":\"Looking for you\\u2026\"}", st);
+    }
+}

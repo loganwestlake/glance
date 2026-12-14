@@ -38,10 +38,10 @@ public sealed record AuthResult(bool Success, string Reason, string? User = null
 /// <summary>Generic reply for control requests.</summary>
 public sealed record Reply(bool Ok, string? Error = null, JsonElement? Body = null);
 
-/// <summary>4-byte little-endian length prefix + UTF-8 JSON, max 64 KiB.</summary>
+/// <summary>4-byte little-endian length prefix + UTF-8 JSON, max 256 KiB (enrollment uploads ~170 KB).</summary>
 public static class PipeProtocol
 {
-    public const int MaxMessageBytes = 64 * 1024;
+    public const int MaxMessageBytes = 256 * 1024;
 
     public static readonly JsonSerializerOptions Json = new()
     {

@@ -69,3 +69,41 @@ public class ProtocolTests
         await Assert.ThrowsAsync<InvalidDataException>(() => PipeProtocol.ReadAsync(ms, default));
     }
 }
+
+public class ControlMessageTests
+{
+    static float[] Emb(float v = 0.1f) => Enumerable.Repeat(v, 128).ToArray();
+
+    [Fact]
+    public void SaveTemplates_Valid() =>
+        Assert.True(new SaveTemplatesBody("Default", new[] { Emb(), Emb() }).IsValid());
+
+    [Theory]
+    [InlineData("Glasses")]
+    [InlineData("")]
+    public void SaveTemplates_UnknownAppearance_Invalid(string name) =>
+        Assert.False(new SaveTemplatesBody(name, new[] { Emb() }).IsValid());
+
+    [Fact]
+    public void SaveTemplates_WrongLength_Invalid() =>
+        Assert.False(new SaveTemplatesBody("Default", new[] { new float[127] }).IsValid());
+
+    [Fact]
+    public void SaveTemplates_NaN_Invalid() =>
+        Assert.False(new SaveTemplatesBody("Default", new[] { Emb(float.NaN) }).IsValid());
+
+    [Fact]
+    public void SaveTemplates_Empty_Invalid() =>
+        Assert.False(new SaveTemplatesBody("Default", Array.Empty<float[]>()).IsValid());
+
+    [Fact]
+    public async Task SaveTemplates_MaxEmbeddings_FitInOneMessage()
+    {
+        var body = new SaveTemplatesBody("Default", Enumerable.Range(0, SaveTemplatesBody.MaxEmbeddings).Select(_ => Enumerable.Range(0, 128).Select(i => -0.0876543f - i * 1.234567e-5f).ToArray()).ToArray());
+        var ms = new MemoryStream();
+        await PipeProtocol.WriteAsync(ms, new Request(ControlTypes.SaveTemplates, PipeProtocol.ToElement(body)), default);
+        ms.Position = 0;
+        var req = await PipeProtocol.ReadAsync<Request>(ms, default);
+        Assert.Equal(SaveTemplatesBody.MaxEmbeddings, req.Body!.Value.Deserialize<SaveTemplatesBody>(PipeProtocol.Json)!.Embeddings.Length);
+    }
+}
