@@ -26,9 +26,12 @@ function Run-SelfTest([string] $label, [System.Management.Automation.PSCredentia
 }
 
 # A normal, non-admin account, like the one a person uses day to day.
-$pw = 'Gl@nce-' + [guid]::NewGuid().ToString('N').Substring(0, 12)
-net user glancetest $pw /add | Out-Null
-$cred = New-Object System.Management.Automation.PSCredential('glancetest', (ConvertTo-SecureString $pw -AsPlainText -Force))
+# (New-LocalUser, not "net user": net user stops to ask for confirmation on passwords over 14 characters.)
+$pw = ConvertTo-SecureString ('Gl@nce-' + [guid]::NewGuid().ToString('N').Substring(0, 12)) -AsPlainText -Force
+New-LocalUser -Name glancetest -Password $pw -AccountNeverExpires -PasswordNeverExpires | Out-Null
+Add-LocalGroupMember -Group Users -Member glancetest
+if ((Get-LocalGroupMember -Group Administrators).Name -match '\\glancetest$') { throw 'test user must not be an admin' }
+$cred = New-Object System.Management.Automation.PSCredential("$env:COMPUTERNAME\glancetest", $pw)
 
 $std = Run-SelfTest 'standard-user' $cred
 $adm = Run-SelfTest 'admin' $null
