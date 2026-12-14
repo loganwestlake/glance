@@ -29,8 +29,13 @@ needs real Windows, a real camera, and the real lock screen is checked by hand w
 ## Lock screen
 - [ ] Windows + L → press a key → Glance is under Sign-in options next to the PIN.
 - [ ] Choosing Glance shows "Looking for you…" and unlocks within ~2 s.
+- [ ] **Lock while staying seated:** Windows + L and keep looking at the screen → it does NOT unlock by itself;
+      it says "Press Enter to unlock with Glance". Pressing Enter scans and unlocks.
+- [ ] **Lock and walk away:** come back after a minute or more, press a key, look → it unlocks (press Enter if it
+      shows "Press Enter…" or "No face found").
 - [ ] After the first time, Glance is picked automatically (Windows remembers the last option).
-- [ ] Restart the PC → first sign-in with Glance works too.
+- [ ] **Cold boot:** restart the PC → at the first sign-in Glance may say "Looking for you…" a little longer while
+      the service starts, then unlocks (it should not get stuck on "Glance isn't running").
 - [ ] Sleep/wake → unlock with Glance works.
 - [ ] **A printed or on-screen photo of you does NOT unlock** (move it around too).
 - [ ] Another person does NOT unlock; they see "Face not recognized" and Try Again.
@@ -45,8 +50,8 @@ needs real Windows, a real camera, and the real lock screen is checked by hand w
 - [ ] `C:\ProgramData\Glance` is gone.
 
 ## Tuning (only if needed)
-- **Movement check too strict** (you have to move a lot): lower `ParallaxThreshold` in
-  `src/GlanceCore/Liveness.cs` (default 0.05).
-- **Photos get through:** raise it a little (try 0.07), or use High strictness.
+- **Movement check too strict** (you have to turn your head a lot): lower `ParallaxThreshold` (default 0.05) or
+  `RequiredConsecutive` (default 4) in `src/GlanceCore/Liveness.cs`.
+- **Photos get through:** raise `NoiseFactor` (default 2.0) or `ParallaxThreshold`, or use High strictness.
 - **Ring fills too easily or too slowly:** change `Gain` / `DeadZone` in `src/GlanceCore/Enrollment.cs`.
 - **Not recognized often:** use Low strictness, redo setup in better light, or add an alternate appearance.

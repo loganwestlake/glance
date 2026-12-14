@@ -25,6 +25,8 @@ public static class AuthReasons
     public const string Timeout = "Timeout";
     public const string PasswordChanged = "PasswordChanged";
     public const string PasswordWrong = "PasswordWrong";
+    /// <summary>The user's face never left the camera after locking, so Glance didn't unlock (see requireAbsence).</summary>
+    public const string Present = "Present";
     public const string Error = "Error";
 }
 

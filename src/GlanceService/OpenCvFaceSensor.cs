@@ -37,7 +37,7 @@ sealed class OpenCvFaceSensor : IFaceSensor
         if (!_capture.Read(_frame) || _frame.Empty())
         {
             // Tolerate a few dropped frames while the camera warms up.
-            return ++_failedReads > 15 ? null : new FaceObservation(null, null);
+            return ++_failedReads > 15 ? null : FaceObservation.Dropped;
         }
         _failedReads = 0;
         var face = FaceGeometry.SelectPrimaryFace(_engine.Detect(_frame));

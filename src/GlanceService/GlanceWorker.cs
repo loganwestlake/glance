@@ -112,6 +112,7 @@ sealed class GlanceWorker : BackgroundService
             return;
         }
         if (req.Type != AuthTypes.Authenticate) return;
+        bool requireAbsence = req.Body is { } b && b.Deserialize<AuthenticateBody>(PipeProtocol.Json)?.RequireAbsence == true;
 
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(serviceCt);
         // The credential provider closes the pipe when the user picks another tile: cancel the attempt.
@@ -121,7 +122,7 @@ sealed class GlanceWorker : BackgroundService
             try { cts.Cancel(); } catch (ObjectDisposedException) { }
         });
 
-        var result = await RunExclusive(cts.Token, writeStatus: s =>
+        var result = await RunExclusive(cts.Token, requireAbsence, writeStatus: s =>
         {
             try { PipeProtocol.WriteAsync(pipe, AuthEvent.FromStatus(s), cts.Token).GetAwaiter().GetResult(); }
             catch { cts.Cancel(); }
@@ -136,11 +137,11 @@ sealed class GlanceWorker : BackgroundService
         catch (Exception e) { Log.Write($"Status error: {e.Message}"); return false; }
     }
 
-    async Task<AuthResult> RunExclusive(CancellationToken ct, Action<AuthStatus> writeStatus)
+    async Task<AuthResult> RunExclusive(CancellationToken ct, bool requireAbsence, Action<AuthStatus> writeStatus)
     {
         if (!await _cameraLock.WaitAsync(TimeSpan.FromSeconds(5), ct))
             return new AuthResult(false, AuthReasons.Error);
-        try { return await _auth.AuthenticateAsync(null, writeStatus, ct); }
+        try { return await _auth.AuthenticateAsync(null, writeStatus, ct, requireAbsence); }
         finally { _cameraLock.Release(); }
     }
 
@@ -224,7 +225,7 @@ sealed class GlanceWorker : BackgroundService
 
             case ControlTypes.TestMatch:
             {
-                var r = await RunExclusive(ct, _ => { });
+                var r = await RunExclusive(ct, false, _ => { });
                 return Ok(new TestResult(r.Success, r.Reason)); // never return the password
             }
 

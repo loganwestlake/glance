@@ -8,6 +8,8 @@ public sealed class Authenticator
     public const string MsgTurn = "Turn your head slightly left";
     public const string MsgUnlocking = "Unlocking…";
 
+    const int AbsenceWarmupFrames = 10; // first frames are often dark while exposure settles
+    const int AbsenceFrames = 8;        // ~0.3-0.5 s with no face counts as "the user left"
     const float ChallengeTurn = 0.25f;
     const float ChallengeReturn = 0.12f;
 
@@ -36,10 +38,13 @@ public sealed class Authenticator
     /// <summary>Ready = enabled, a face enrolled and a password stored.</summary>
     public bool IsReady() => _settings().Enabled && _templates().Count > 0 && _vault.Load() is not null;
 
-    public Task<AuthResult> AuthenticateAsync(int? timeoutMs, Action<AuthStatus> onStatus, CancellationToken ct) =>
-        Task.Run(() => Authenticate(timeoutMs, onStatus, ct));
+    /// <param name="requireAbsenceFirst">Ignore faces until the camera has seen nobody for a moment. The lock screen
+    /// sets this right after locking so that locking with your face in view doesn't unlock again straight away.</param>
+    public Task<AuthResult> AuthenticateAsync(int? timeoutMs, Action<AuthStatus> onStatus, CancellationToken ct,
+        bool requireAbsenceFirst = false) =>
+        Task.Run(() => Authenticate(timeoutMs, onStatus, ct, requireAbsenceFirst));
 
-    AuthResult Authenticate(int? timeoutMs, Action<AuthStatus> onStatus, CancellationToken ct)
+    AuthResult Authenticate(int? timeoutMs, Action<AuthStatus> onStatus, CancellationToken ct, bool requireAbsenceFirst)
     {
         var settings = _settings().Normalized();
         if (!settings.Enabled) return Fail(AuthReasons.Disabled);
@@ -70,6 +75,8 @@ public sealed class Authenticator
             bool high = settings.Strictness == Strictness.High;
             var neutral = new List<float>();
             bool turned = false, challengeDone = !high;
+            bool absenceSeen = !requireAbsenceFirst, sawPresent = false;
+            int goodFrames = 0, noFaceRun = 0;
 
             while (_nowMs() < deadline)
             {
@@ -87,6 +94,16 @@ public sealed class Authenticator
                 }
                 var obs = read.Result;
                 if (obs is null) return Fail(AuthReasons.NoCamera);
+                if (!obs.FrameOk) continue;
+                goodFrames++;
+
+                if (!absenceSeen)
+                {
+                    if (obs.Face is not null) { sawPresent = true; noFaceRun = 0; }
+                    else if (goodFrames > AbsenceWarmupFrames && ++noFaceRun >= AbsenceFrames) absenceSeen = true;
+                    continue;
+                }
+
                 if (obs.Face is null || obs.Embedding is null) continue;
                 sawFace = true;
 
@@ -120,6 +137,7 @@ public sealed class Authenticator
                 return new AuthResult(true, AuthReasons.Ok, credential.User, credential.Domain, credential.Password);
             }
 
+            if (!absenceSeen && sawPresent) return Fail(AuthReasons.Present);
             if (!sawFace) return Fail(AuthReasons.NoFace);
             if (matched) return Fail(AuthReasons.LivenessFailed);
             return Fail(AuthReasons.NotRecognized);

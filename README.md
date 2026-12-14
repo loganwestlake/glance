@@ -47,6 +47,10 @@ To get a release download instead, push a tag such as `v1.0.0`.
 
 ## Using it
 
+**Locking while you're still sitting there?** Glance won't unlock again on its own until it has seen you step
+away. It shows *"Press Enter to unlock with Glance"*, and pressing **Enter** scans right away. Pressing Enter
+on the Glance option always starts a scan.
+
 | Where | What you can do |
 |---|---|
 | Tray icon, left click | On/off switch, set up an alternate appearance (glasses, hat…), Test Glance, Settings, Reset |

@@ -15,6 +15,7 @@ namespace glance
     {
         HANDLE cancelEvent = nullptr;
         HWND target = nullptr;
+        bool requireAbsence = false;
         ~Attempt() { if (cancelEvent) CloseHandle(cancelEvent); }
     };
 }
@@ -82,6 +83,7 @@ public:
 private:
     ~GlanceCredential();
     void StartAttempt(bool userInitiated);
+    void ScheduleAutoRetry();
     void CancelAttempt();
     void SetStatus(PCWSTR text);
     void ShowTryAgain(bool show);
@@ -100,7 +102,11 @@ private:
     GlanceProvider* _provider = nullptr; // weak: the provider owns us
     HWND _window = nullptr;              // message-only window on LogonUI's thread
     std::shared_ptr<glance::Attempt> _attempt;
-    int _autoAttempts = 0;
+    int _autoAttempts = 0;            // failed automatic scans (not counting "no face" / "still present")
+    ULONGLONG _autoWindowEnd = 0;     // automatic retries stop this long after the tile was selected
+    bool _selected = false;
+    bool _requireAbsence = false;     // after Win+L: don't unlock until the face has left the camera once
+    bool _submitPending = false;      // face recognized, waiting for LogonUI to call GetSerialization
     bool _serviceReachable = false;
     bool _autoAttempt = true;
 };

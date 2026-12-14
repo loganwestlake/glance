@@ -13,6 +13,11 @@ namespace
     constexpr UINT WM_GLANCE_STATUS = WM_APP + 1; // lParam: std::wstring*
     constexpr UINT WM_GLANCE_RESULT = WM_APP + 2; // lParam: ResultMessage*
     constexpr int kMaxAutoAttempts = 3;
+    constexpr ULONGLONG kAutoWindowMs = 60000;
+    constexpr UINT_PTR kRetryTimer = 1;
+    constexpr UINT_PTR kWipeTimer = 2;
+    constexpr UINT kRetryDelayMs = 600;
+    constexpr UINT kWipeDelayMs = 15000;
     constexpr wchar_t kWindowClass[] = L"GlanceCredentialProviderMessages";
     constexpr NTSTATUS kStatusLogonFailure = static_cast<NTSTATUS>(0xC000006DL);
 
@@ -36,12 +41,15 @@ namespace
     {
         auto result = std::make_unique<ResultMessage>();
         glance::PipeClient client(attempt->cancelEvent);
-        glance::ConnectResult c = client.Connect(1000);
+        // Generous connect timeout: at first sign-in after boot the service may still be starting.
+        glance::ConnectResult c = client.Connect(3000);
         if (c != glance::ConnectResult::Ok)
         {
             result->reason = c == glance::ConnectResult::NotRunning ? L"NotRunning" : L"Error";
         }
-        else if (!client.Send("{\"type\":\"Authenticate\"}", 2000))
+        else if (!client.Send(attempt->requireAbsence
+                     ? "{\"type\":\"Authenticate\",\"body\":{\"requireAbsence\":true}}"
+                     : "{\"type\":\"Authenticate\"}", 2000))
         {
             result->reason = L"Error";
         }
@@ -91,7 +99,18 @@ GlanceCredential::GlanceCredential()
 GlanceCredential::~GlanceCredential()
 {
     CancelAttempt();
-    if (_window) DestroyWindow(_window);
+    if (_window)
+    {
+        SetWindowLongPtrW(_window, GWLP_USERDATA, 0);
+        // Free (and wipe) anything an attempt thread posted that was never handled.
+        MSG msg;
+        while (PeekMessageW(&msg, _window, WM_GLANCE_STATUS, WM_GLANCE_RESULT, PM_REMOVE))
+        {
+            if (msg.message == WM_GLANCE_STATUS) delete reinterpret_cast<std::wstring*>(msg.lParam);
+            else delete reinterpret_cast<ResultMessage*>(msg.lParam);
+        }
+        DestroyWindow(_window);
+    }
     WipePassword();
     for (auto& s : _fieldStrings) CoTaskMemFree(s);
     CoTaskMemFree(_userSid);
@@ -106,7 +125,8 @@ HRESULT GlanceCredential::Initialize(CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus, IC
     _cpus = cpus;
     _provider = provider;
     _serviceReachable = serviceReachable;
-    _autoAttempt = autoAttempt;
+    _autoAttempt = autoAttempt || !serviceReachable; // unknown while the service is down: try anyway
+    _requireAbsence = cpus == CPUS_UNLOCK_WORKSTATION;
     for (DWORD i = 0; i < GFI_NUM_FIELDS; i++) _fieldStates[i] = s_rgFieldStatePairs[i];
 
     HRESULT hr = SHStrDupW(L"Glance", &_fieldStrings[GFI_LABEL]);
@@ -142,13 +162,9 @@ HRESULT GlanceCredential::Advise(_In_ ICredentialProviderCredentialEvents* pcpce
 
 HRESULT GlanceCredential::UnAdvise()
 {
-    CancelAttempt();
-    if (_window)
-    {
-        SetWindowLongPtrW(_window, GWLP_USERDATA, 0);
-        DestroyWindow(_window);
-        _window = nullptr;
-    }
+    // The message window lives as long as the credential, so a recognized password survives LogonUI
+    // re-advising while it re-enumerates tiles (it is wiped on submit, failure, a timer or destruction).
+    if (!_submitPending) CancelAttempt();
     if (_events) _events->Release();
     _events = nullptr;
     return S_OK;
@@ -169,6 +185,13 @@ LRESULT CALLBACK GlanceCredential::WndProc(HWND hwnd, UINT msg, WPARAM wParam, L
         if (self) self->OnResult(r->success, r->reason, r->password);
         return 0;
     }
+    if (msg == WM_TIMER && self)
+    {
+        KillTimer(hwnd, wParam);
+        if (wParam == kRetryTimer) self->StartAttempt(false);
+        else if (wParam == kWipeTimer) { self->_submitPending = false; self->WipePassword(); }
+        return 0;
+    }
     return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
@@ -176,13 +199,17 @@ LRESULT CALLBACK GlanceCredential::WndProc(HWND hwnd, UINT msg, WPARAM wParam, L
 
 void GlanceCredential::StartAttempt(bool userInitiated)
 {
-    if (_attempt || !_window) return;
-    if (!userInitiated && (!_autoAttempt || _autoAttempts >= kMaxAutoAttempts)) return;
-    if (!userInitiated) _autoAttempts++;
+    if (_attempt || !_window || _submitPending) return;
+    if (!userInitiated)
+    {
+        if (!_selected || !_autoAttempt || _autoAttempts >= kMaxAutoAttempts) return;
+        if (GetTickCount64() >= _autoWindowEnd) return;
+    }
 
     auto attempt = std::make_shared<glance::Attempt>();
     attempt->cancelEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     attempt->target = _window;
+    attempt->requireAbsence = _requireAbsence && !userInitiated;
     if (!attempt->cancelEvent) return;
 
     // Keep the DLL loaded for as long as the thread runs (it ends with FreeLibraryAndExitThread).
@@ -202,8 +229,14 @@ void GlanceCredential::StartAttempt(bool userInitiated)
     SetStatus(glance_text::kStarting);
 }
 
+void GlanceCredential::ScheduleAutoRetry()
+{
+    if (_window && _selected) SetTimer(_window, kRetryTimer, kRetryDelayMs, nullptr);
+}
+
 void GlanceCredential::CancelAttempt()
 {
+    if (_window) KillTimer(_window, kRetryTimer);
     if (_attempt)
     {
         SetEvent(_attempt->cancelEvent); // aborts pipe I/O; the service then cancels the scan
@@ -224,13 +257,29 @@ void GlanceCredential::OnResult(bool success, const std::wstring& reason, const 
         WipePassword();
         if (SUCCEEDED(SHStrDupW(password.c_str(), &_password)))
         {
+            _submitPending = true;
+            if (_window) SetTimer(_window, kWipeTimer, kWipeDelayMs, nullptr); // never keep it around for long
             SetStatus(glance_text::kUnlocking);
             _provider->OnCredentialReady(); // LogonUI re-enumerates and auto-submits this tile
             return;
         }
     }
+
+    if (reason == L"Present")
+    {
+        // Still sitting in front of the PC right after locking: wait for them to leave and come back,
+        // or for them to ask (Enter / Try Again).
+        SetStatus(glance_text::kPressEnter);
+        ShowTryAgain(true);
+        ScheduleAutoRetry();
+        return;
+    }
+
+    _requireAbsence = false; // the camera has seen the user leave (or the attempt went past that point)
+    if (reason != L"NoFace" && reason != L"NotRunning") _autoAttempts++;
     SetStatus(reason == L"NotRunning" ? glance_text::kNotRunning : glance_text::ForReason(reason));
     ShowTryAgain(true);
+    ScheduleAutoRetry();
 }
 
 void GlanceCredential::WipePassword()
@@ -262,16 +311,23 @@ void GlanceCredential::ShowTryAgain(bool show)
 
 HRESULT GlanceCredential::SetSelected(_Out_ BOOL* pbAutoLogon)
 {
+    _selected = true;
     *pbAutoLogon = HasCredential() ? TRUE : FALSE;
-    if (!HasCredential() && _serviceReachable) StartAttempt(false);
+    if (!HasCredential())
+    {
+        _autoWindowEnd = GetTickCount64() + kAutoWindowMs;
+        _autoAttempts = 0;
+        StartAttempt(false); // also when the service looked down: it may just be starting after boot
+    }
     return S_OK;
 }
 
 HRESULT GlanceCredential::SetDeselected()
 {
+    _selected = false;
+    if (_submitPending) return S_OK; // LogonUI may deselect while it re-enumerates to auto-submit us
     CancelAttempt();
     WipePassword();
-    _autoAttempts = 0;
     SetStatus(_serviceReachable ? glance_text::kReady : glance_text::kNotRunning);
     ShowTryAgain(false);
     return S_OK;
@@ -330,6 +386,8 @@ HRESULT GlanceCredential::GetSerialization(_Out_ CREDENTIAL_PROVIDER_GET_SERIALI
     // Local accounts: DOMAIN\user comes from the tile's own user, only the password from the service.
     PWSTR protectedPassword = nullptr;
     HRESULT hr = ProtectIfNecessaryAndCopyPassword(_password, _cpus, &protectedPassword);
+    _submitPending = false;
+    if (_window) KillTimer(_window, kWipeTimer);
     WipePassword();
     if (SUCCEEDED(hr))
     {
@@ -371,6 +429,7 @@ HRESULT GlanceCredential::ReportResult(NTSTATUS ntsStatus, NTSTATUS,
 {
     *ppwszOptionalStatusText = nullptr;
     *pcpsiOptionalStatusIcon = CPSI_NONE;
+    _submitPending = false;
     WipePassword();
     if (FAILED(HRESULT_FROM_NT(ntsStatus)))
     {

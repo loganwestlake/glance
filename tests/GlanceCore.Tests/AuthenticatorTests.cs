@@ -243,6 +243,42 @@ public class AuthenticatorTests
         Assert.True(sensor.Disposed);
     }
 
+    // Right after Win+L the user is usually still in front of the camera; the lock screen asks the service to
+    // wait until the face has left before it may unlock, so locking doesn't immediately unlock again.
+    static Task<AuthResult> RunAbsence(Authenticator a, List<AuthStatus> st) => a.AuthenticateAsync(null, st.Add, default, requireAbsenceFirst: true);
+
+    [Fact]
+    public async Task RequireAbsence_FaceNeverLeaves_ReturnsPresent()
+    {
+        var (auth, _, vault, st) = Make(MovingMe);
+        var r = await RunAbsence(auth, st);
+        Assert.False(r.Success);
+        Assert.Equal(AuthReasons.Present, r.Reason);
+        Assert.Equal(0, vault.VerifyCalls);
+    }
+
+    [Fact]
+    public async Task RequireAbsence_FaceLeavesThenReturns_ReturnsOk()
+    {
+        var (auth, _, _, st) = Make(i => i < 15 ? MovingMe(i) : i < 30 ? new FaceObservation(null, null) : MovingMe(i));
+        Assert.True((await RunAbsence(auth, st)).Success);
+    }
+
+    [Fact]
+    public async Task RequireAbsence_DroppedFramesDoNotCountAsAbsence()
+    {
+        var (auth, _, _, st) = Make(i => i % 2 == 0 ? FaceObservation.Dropped : MovingMe(i));
+        Assert.Equal(AuthReasons.Present, (await RunAbsence(auth, st)).Reason);
+    }
+
+    [Fact]
+    public async Task RequireAbsence_DarkFirstFramesDoNotCountAsAbsence()
+    {
+        // Cameras often deliver a few dark frames while exposure settles; those must not count as "user left".
+        var (auth, _, _, st) = Make(i => i < 8 ? new FaceObservation(null, null) : MovingMe(i));
+        Assert.Equal(AuthReasons.Present, (await RunAbsence(auth, st)).Reason);
+    }
+
     [Fact]
     public async Task High_RequiresHeadTurnChallenge()
     {

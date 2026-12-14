@@ -43,6 +43,7 @@ namespace glance_text
     constexpr const wchar_t* kUnlocking = L"Unlocking…";
     constexpr const wchar_t* kNotRunning = L"Glance isn't running — use your PIN";
     constexpr const wchar_t* kPasswordChanged = L"Your password changed — open Glance to update it";
+    constexpr const wchar_t* kPressEnter = L"Press Enter to unlock with Glance";
     constexpr const wchar_t* kLogonFailed = L"Couldn't sign in — use your PIN";
 
     inline const wchar_t* ForReason(const std::wstring& reason)

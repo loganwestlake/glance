@@ -1,7 +1,14 @@
 namespace Glance.Core.Auth;
 
-/// <summary>One processed camera frame: the primary face (if any) and its embedding.</summary>
-public sealed record FaceObservation(DetectedFace? Face, float[]? Embedding);
+/// <summary>One processed camera frame: the primary face (if any) and its embedding.
+/// FrameOk is false when the camera dropped the frame (nothing was seen either way).</summary>
+public sealed record FaceObservation(DetectedFace? Face, float[]? Embedding, bool FrameOk = true)
+{
+    public static readonly FaceObservation Dropped = new(null, null, false);
+}
+
+/// <summary>Body of an Authenticate request on the GlanceAuth pipe.</summary>
+public sealed record AuthenticateBody(bool RequireAbsence);
 
 /// <summary>Camera + face engine. Next() blocks for a frame; null means the camera stopped delivering.</summary>
 public interface IFaceSensor : IDisposable
