@@ -483,3 +483,10 @@ $RECYCLE.BIN/
 # Vim temporary swap files
 *.swp
 .superpowers/
+
+# Glance build outputs
+models/*.onnx
+publish/
+out/
+src/GlanceCredentialProvider/bin/
+src/GlanceCredentialProvider/obj/

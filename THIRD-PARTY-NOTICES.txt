@@ -1,0 +1,26 @@
+Glance — face unlock for Windows
+================================
+
+Glance is not affiliated with or endorsed by Apple or Microsoft.
+
+IMPORTANT: A normal webcam cannot be as secure as an iPhone or a Windows Hello
+infrared camera. Glance includes a movement check against photos, but a
+determined person with a video of you might still get in. Your PIN and password
+always keep working.
+
+Glance includes or downloads the following third-party components:
+
+- YuNet face detection model (OpenCV Model Zoo) — MIT License
+  https://github.com/opencv/opencv_zoo
+- SFace face recognition model (OpenCV Model Zoo) — Apache License 2.0
+  https://github.com/opencv/opencv_zoo
+- OpenCV and OpenCvSharp — Apache License 2.0
+  https://github.com/opencv/opencv  https://github.com/shimat/opencvsharp
+- .NET runtime — MIT License
+  https://github.com/dotnet/runtime
+- Parts of the credential provider are adapted from Microsoft's
+  Windows-classic-samples (SampleV2CredentialProvider) — MIT License,
+  Copyright (c) Microsoft Corporation.
+  https://github.com/microsoft/Windows-classic-samples
+
+Glance's own code: MIT License.
