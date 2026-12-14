@@ -92,7 +92,7 @@ sealed class PanelWindow : Window
         _body.Children.Clear();
         if (_info is null)
         {
-            _status.Text = "Glance service isn't running";
+            _status.Text = ControlClient.ErrorText(null);
             _status.Foreground = Theme.Red;
             var g = new Group();
             g.AddRow("Try Again", () => Refresh(), accent: Theme.Blue);

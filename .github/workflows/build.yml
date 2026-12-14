@@ -82,6 +82,10 @@ jobs:
           "version=$version" >> $env:GITHUB_OUTPUT
           Write-Host "Built GlanceSetup-$version.exe"
 
+      - name: End-to-end test (install, then save face data as a standard user)
+        shell: pwsh
+        run: ./scripts/e2e-install.ps1 -Installer (Resolve-Path "out/GlanceSetup-${{ steps.installer.outputs.version }}.exe").Path
+
       - uses: actions/upload-artifact@v4
         with:
           name: GlanceSetup-${{ steps.installer.outputs.version }}

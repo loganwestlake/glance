@@ -12,6 +12,9 @@ static class Program
     static int Main(string[] args)
     {
         Environment.SetEnvironmentVariable("OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS", "0"); // fast camera open
+        int st = Array.IndexOf(args, "--selftest");
+        if (st >= 0 && st + 1 < args.Length) return SelfTest.Run(args[st + 1]);
+
         using var mutex = new Mutex(true, @"Local\GlanceTray", out bool first);
         if (!first) return 0; // already running in the tray
 
