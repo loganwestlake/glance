@@ -51,6 +51,21 @@ jobs:
           dotnet publish src/GlanceService -c Release -r win-x64 --self-contained -o publish/service
           dotnet publish src/GlanceTray -c Release -r win-x64 --self-contained -o publish/tray
 
+      - name: UI smoke test (click Get Started, take screenshots)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force ui-test | Out-Null
+          Copy-Item publish/tray/* ui-test -Recurse -Force
+          New-Item -ItemType Directory -Force ui-test/models | Out-Null
+          Copy-Item models/*.onnx ui-test/models
+          ./scripts/ui-smoke.ps1 -App (Resolve-Path ui-test).Path -Out screenshots
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: screenshots/
+
       - name: Build credential provider
         run: msbuild src/GlanceCredentialProvider/GlanceCredentialProvider.vcxproj /p:Configuration=Release /p:Platform=x64 /m
 
