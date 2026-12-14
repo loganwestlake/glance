@@ -84,6 +84,36 @@ try {
 }
 finally { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1 }
 
+# --- Password box: focusing it and typing must not crash (keyboard-language lookup) ---
+$p = Start-Process $exe -ArgumentList '--password' -PassThru
+try {
+    $w = Find-Window $p.Id 'Glance Password'
+    Start-Sleep -Seconds 2
+    [W]::SetForegroundWindow([IntPtr]$w.Current.NativeWindowHandle) | Out-Null
+    $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ClassNameProperty, 'PasswordBox')
+    $box = $w.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond)
+    if (-not $box) { throw 'PasswordBox not found' }
+    $r = $box.Current.BoundingRectangle
+    [W]::Click([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2))
+    Start-Sleep -Milliseconds 500
+    [System.Windows.Forms.SendKeys]::SendWait('abc123')
+    Start-Sleep -Seconds 2
+    Shot '5-password'
+    # Glance shows unexpected errors in a message box (a #32770 dialog) owned by its process.
+    $dlgCond = New-Object System.Windows.Automation.AndCondition(
+        (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $p.Id)),
+        (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ClassNameProperty, '#32770')))
+    $dlg = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Children, $dlgCond)
+    if ($dlg -or $p.HasExited) {
+        $msg = if ($dlg) { ($dlg.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) -join ' | ' } else { 'process exited' }
+        Write-Host "::error::FAIL: typing in the password box raised an error: $msg"
+        $failed = $true
+    }
+    else { Write-Host 'PASS: password box accepts typing.' }
+}
+catch { Write-Host "::error::FAIL: password box check: $_"; $failed = $true }
+finally { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1 }
+
 # --- Panel and Settings: screenshots only ---
 foreach ($case in @(@{ Arg = '--panel'; Title = 'Glance'; Name = '3-panel' }, @{ Arg = '--settings'; Title = 'Glance Settings'; Name = '4-settings' })) {
     $p = Start-Process $exe -ArgumentList $case.Arg -PassThru

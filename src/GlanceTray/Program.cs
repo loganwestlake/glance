@@ -33,6 +33,7 @@ static class Program
             // Used by the UI smoke test in CI to open the other windows for screenshots.
             if (args.Contains("--panel")) tray.ShowPanel();
             if (args.Contains("--settings")) tray.OpenSettings();
+            if (args.Contains("--password")) PasswordWindow.ShowFor(null, () => { });
         };
         return app.Run();
     }
