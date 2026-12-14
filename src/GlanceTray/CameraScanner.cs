@@ -82,7 +82,7 @@ sealed class CameraScanner : IDisposable
                 try
                 {
                     var faces = engine.Detect(frame);
-                    var face = FaceGeometry.SelectPrimaryFace(faces, minWidth: frame.Width * 0.18f);
+                    var face = FaceGeometry.SelectPrimaryFace(faces, frame.Width);
                     if (face is null && faces.Count > 0) hint = ScanHint.TooFar;
                     if (face is not null && _tracker is { IsComplete: false } t)
                     {
@@ -122,8 +122,10 @@ sealed class CameraScanner : IDisposable
             var cap = new VideoCapture(_cameraIndex, api);
             if (cap.IsOpened())
             {
-                cap.Set(VideoCaptureProperties.FrameWidth, 640);
-                cap.Set(VideoCaptureProperties.FrameHeight, 480);
+                // HD when the webcam supports it: a face across the room is twice as many pixels as at 640x480.
+                // Cameras that can't do it fall back to their nearest mode.
+                cap.Set(VideoCaptureProperties.FrameWidth, 1280);
+                cap.Set(VideoCaptureProperties.FrameHeight, 720);
                 return cap;
             }
             cap.Dispose();

@@ -37,10 +37,19 @@ public class GeometryTests
     public void SelectPrimaryFace_PicksLargest_IgnoresTiny()
     {
         var big = Face(10, 200);
-        Assert.Same(big, FaceGeometry.SelectPrimaryFace(new[] { Face(0, 120), big, Face(5, 40) }));
-        Assert.Null(FaceGeometry.SelectPrimaryFace(new[] { Face(0, 79) }));
-        Assert.Null(FaceGeometry.SelectPrimaryFace(Array.Empty<DetectedFace>()));
+        Assert.Same(big, FaceGeometry.SelectPrimaryFace(new[] { Face(0, 120), big, Face(5, 30) }, 640));
+        Assert.Null(FaceGeometry.SelectPrimaryFace(new[] { Face(0, 30) }, 640));
+        Assert.Null(FaceGeometry.SelectPrimaryFace(Array.Empty<DetectedFace>(), 640));
     }
+
+    [Theory]
+    [InlineData(1280, 90, true)]   // ~1 m from a 720p laptop webcam
+    [InlineData(1280, 64, true)]
+    [InlineData(1280, 63, false)]
+    [InlineData(640, 40, true)]    // floor: YuNet/SFace get unreliable below ~40 px
+    [InlineData(640, 39, false)]
+    public void SelectPrimaryFace_ScalesMinimumWithFrame(int frameWidth, float faceWidth, bool accepted) =>
+        Assert.Equal(accepted, FaceGeometry.SelectPrimaryFace(new[] { Face(0, faceWidth) }, frameWidth) is not null);
 
     [Fact]
     public void EstimatePose_NoseAtCentroid_IsZero()

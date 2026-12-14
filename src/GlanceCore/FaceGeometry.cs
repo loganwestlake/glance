@@ -18,13 +18,21 @@ public sealed record DetectedFace(RectangleF Box, Landmarks Landmarks, float Sco
 
 public static class FaceGeometry
 {
-    public const float MinFaceWidth = 80f;
+    /// <summary>Below this the detector and recognizer become unreliable.</summary>
+    public const float MinFaceWidthPx = 40f;
+    /// <summary>A face must span at least this share of the frame width (≈1.3 m from a typical laptop webcam).</summary>
+    public const float MinFaceFraction = 0.05f;
 
-    /// <summary>Largest face wins; faces narrower than <paramref name="minWidth"/> px are ignored.</summary>
-    public static DetectedFace? SelectPrimaryFace(IEnumerable<DetectedFace> faces, float minWidth = MinFaceWidth) =>
-        faces.Where(f => f.Box.Width >= minWidth)
-             .OrderByDescending(f => f.Box.Width * f.Box.Height)
-             .FirstOrDefault();
+    public static float MinFaceWidth(int frameWidth) => Math.Max(MinFaceWidthPx, frameWidth * MinFaceFraction);
+
+    /// <summary>Largest face wins; faces too small for this frame size are ignored.</summary>
+    public static DetectedFace? SelectPrimaryFace(IEnumerable<DetectedFace> faces, int frameWidth)
+    {
+        float min = MinFaceWidth(frameWidth);
+        return faces.Where(f => f.Box.Width >= min)
+                    .OrderByDescending(f => f.Box.Width * f.Box.Height)
+                    .FirstOrDefault();
+    }
 
     /// <summary>
     /// Rough head direction: offset of the nose tip from the centroid of the eyes and mouth corners,

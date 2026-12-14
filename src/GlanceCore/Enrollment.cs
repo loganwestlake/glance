@@ -14,11 +14,13 @@ public sealed class EnrollmentTracker
     const int Spread = 2;            // ticks lit on each side of the pointed one
     const float Gain = 2.5f;         // raw pose offsets are small; scale them up before the dead zone
     const float DeadZone = 0.15f;
+    const float Smoothing = 0.4f;    // weight of the newest frame; steadies the pose of small, distant faces
 
     readonly bool[] _lit = new bool[TickCount];
     readonly bool[] _sampled = new bool[Sectors];
     readonly List<float[]> _embeddings = new();
     float _nYaw, _nPitch;
+    float _sYaw, _sPitch;
     int _neutralSeen;
 
     public IReadOnlyList<bool> Lit => _lit;
@@ -42,12 +44,16 @@ public sealed class EnrollmentTracker
             {
                 _nYaw /= NeutralFrames;
                 _nPitch /= NeutralFrames;
+                _sYaw = _nYaw;
+                _sPitch = _nPitch;
             }
             return Array.Empty<int>();
         }
 
+        _sYaw += (yaw - _sYaw) * Smoothing;
+        _sPitch += (pitch - _sPitch) * Smoothing;
         // Mirror yaw so the ring matches the selfie preview.
-        int? tick = FaceGeometry.TickForPose(-(yaw - _nYaw) * Gain, (pitch - _nPitch) * Gain, TickCount, DeadZone);
+        int? tick = FaceGeometry.TickForPose(-(_sYaw - _nYaw) * Gain, (_sPitch - _nPitch) * Gain, TickCount, DeadZone);
         if (tick is not int t) return Array.Empty<int>();
 
         var newly = new List<int>();
