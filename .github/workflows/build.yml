@@ -11,23 +11,9 @@ permissions:
   contents: write # only used to attach the installer to a release on v* tags
 
 jobs:
-  test:
-    name: Unit tests (Linux)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 8.0.x
-      - name: C# tests
-        run: dotnet test tests/GlanceCore.Tests -c Release
-      - name: Credential provider parser tests
-        run: bash tests/cp/run.sh
-
   build:
     name: Build installer (Windows)
     runs-on: windows-latest
-    needs: test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -44,6 +30,16 @@ jobs:
         run: |
           $env:GLANCE_MODELS = (Resolve-Path models).Path
           dotnet test tests/GlanceCore.Tests -c Release
+
+      - name: Credential provider message-reader tests
+        shell: pwsh
+        run: |
+          $cxx = (Get-Command clang++ -ErrorAction SilentlyContinue).Source
+          if (-not $cxx) { $cxx = "$env:ProgramFiles\LLVM\bin\clang++.exe" }
+          & $cxx -std=c++17 -Wall -Wextra -o cp-tests.exe tests/cp/json_lite_test.cpp src/GlanceCredentialProvider/json_lite.cpp
+          if ($LASTEXITCODE -ne 0) { throw "compile failed" }
+          ./cp-tests.exe
+          if ($LASTEXITCODE -ne 0) { throw "tests failed" }
 
       - name: Publish service and tray app
         shell: pwsh
