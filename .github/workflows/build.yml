@@ -70,21 +70,25 @@ jobs:
         run: msbuild src/GlanceCredentialProvider/GlanceCredentialProvider.vcxproj /p:Configuration=Release /p:Platform=x64 /m
 
       - name: Build installer
+        id: installer
         shell: pwsh
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
-          $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') } else { '1.0.0' }
+          # v1.2.3 tags build 1.2.3; every other build is 1.0.<GitHub run number>, which goes up each push.
+          $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') } else { "1.0.$env:GITHUB_RUN_NUMBER" }
           & $iscc "/DAppVersion=$version" installer/glance.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Host "Built GlanceSetup-$version.exe"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: GlanceSetup
-          path: out/GlanceSetup.exe
+          name: GlanceSetup-${{ steps.installer.outputs.version }}
+          path: out/GlanceSetup-${{ steps.installer.outputs.version }}.exe
 
       - name: Attach to release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: out/GlanceSetup.exe
+          files: out/GlanceSetup-${{ steps.installer.outputs.version }}.exe

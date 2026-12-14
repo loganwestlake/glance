@@ -20,21 +20,21 @@ for laptops without a Windows Hello infrared camera.
 > *Movement Check* stops photos of you, even ones that are moved around, but a video of you played on a phone
 > might get past it. Turning on **High** in Settings adds a "turn your head" check.
 
-## Get the installer (`GlanceSetup.exe`)
+## Get the installer (`GlanceSetup-<version>.exe`)
 
 GitHub builds the installer for you. It's free.
 
 1. Create a new repository on GitHub. Private is fine.
 2. Upload this folder to it, or push it with git.
 3. Open the repository's **Actions** tab. The **Build Glance** run starts by itself and takes about 10 minutes.
-4. Open the finished run and download **GlanceSetup** under *Artifacts*. It's a zip with `GlanceSetup.exe`
+4. Open the finished run and download **GlanceSetup-1.0.N** under *Artifacts* (N goes up with every build). It's a zip with `GlanceSetup-1.0.N.exe`
    inside.
 
 To get a release download instead, push a tag such as `v1.0.0`.
 
 ## Install and set up
 
-1. Run `GlanceSetup.exe`. Windows SmartScreen may warn you because the installer isn't code-signed. Click
+1. Run `GlanceSetup-<version>.exe`. Newer versions install over older ones. Windows SmartScreen may warn you because the installer isn't code-signed. Click
    **More info → Run anyway**.
 2. Leave **Set up Glance now** ticked at the end. The setup window opens:
    - **Get Started** → look at the camera and slowly move your head in a circle until the ring is green.
