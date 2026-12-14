@@ -34,9 +34,10 @@ jobs:
       - name: Credential provider message-reader tests
         shell: pwsh
         run: |
-          $cxx = (Get-Command clang++ -ErrorAction SilentlyContinue).Source
-          if (-not $cxx) { $cxx = "$env:ProgramFiles\LLVM\bin\clang++.exe" }
-          & $cxx -std=c++17 -Wall -Wextra -o cp-tests.exe tests/cp/json_lite_test.cpp src/GlanceCredentialProvider/json_lite.cpp
+          # Compiled with MSVC (the compiler that builds the provider itself).
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+          cmd /c "call `"$vcvars`" >nul && cl /nologo /std:c++17 /EHsc /W4 /utf-8 /Fe:cp-tests.exe tests\cp\json_lite_test.cpp src\GlanceCredentialProvider\json_lite.cpp"
           if ($LASTEXITCODE -ne 0) { throw "compile failed" }
           ./cp-tests.exe
           if ($LASTEXITCODE -ne 0) { throw "tests failed" }
