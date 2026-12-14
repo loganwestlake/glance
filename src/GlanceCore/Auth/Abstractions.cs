@@ -39,5 +39,5 @@ public sealed record AuthEvent(
     public static AuthEvent FromResult(AuthResult r) =>
         new("result", Success: r.Success, Reason: r.Reason, User: r.User, Domain: r.Domain, Password: r.Password);
 
-    public static AuthEvent Info(bool ready, bool autoAttempt) => new("info", Ready: ready, AutoAttempt: autoAttempt);
+    public static AuthEvent Info(bool ready, bool autoAttempt, string? user) => new("info", User: user, Ready: ready, AutoAttempt: autoAttempt);
 }

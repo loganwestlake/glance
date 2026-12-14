@@ -228,6 +228,13 @@ public class AuthenticatorTests
     }
 
     [Fact]
+    public void AuthEvent_Info_IncludesUser()
+    {
+        var json = System.Text.Json.JsonSerializer.Serialize(AuthEvent.Info(true, false, "logan"), PipeProtocol.Json);
+        Assert.Equal("{\"kind\":\"info\",\"user\":\"logan\",\"ready\":true,\"autoAttempt\":false}", json);
+    }
+
+    [Fact]
     public void AuthEvent_SerializesFlat()
     {
         var json = System.Text.Json.JsonSerializer.Serialize(AuthEvent.FromResult(new AuthResult(true, "Ok", "u", "d", "p\"w")), PipeProtocol.Json);

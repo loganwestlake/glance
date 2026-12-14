@@ -97,7 +97,10 @@ sealed class GlanceWorker : BackgroundService
         if (req.Type == AuthTypes.GetStatus)
         {
             var s = GlanceSettings.Load(Paths.Settings);
-            await PipeProtocol.WriteAsync(pipe, AuthEvent.Info(SafeIsReady(), s.AutoAttempt), serviceCt);
+            bool ready = SafeIsReady();
+            string? user = null;
+            if (ready) { try { user = _vault.Load()?.User; } catch (Exception) { ready = false; } }
+            await PipeProtocol.WriteAsync(pipe, AuthEvent.Info(ready, s.AutoAttempt, user), serviceCt);
             return;
         }
         if (req.Type != AuthTypes.Authenticate) return;
