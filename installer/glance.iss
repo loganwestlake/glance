@@ -6,7 +6,6 @@
   #define AppVersion "1.0.0"
 #endif
 #define ProviderClsid "{{8E3F2A61-5C7B-4D1E-9A0F-3B6C2D4E5F71}"
-#define ProviderClsidPlain "{8E3F2A61-5C7B-4D1E-9A0F-3B6C2D4E5F71}"
 
 [Setup]
 AppId={{C7A1D3E5-2B4F-4A6C-8E0D-1F3B5D7E9A20}
@@ -59,7 +58,7 @@ Filename: "{app}\GlanceTray.exe"; Parameters: "--setup"; Description: "Set up Gl
 
 [UninstallRun]
 ; Order matters: take Glance off the lock screen before anything else.
-Filename: "{sys}\reg.exe"; Parameters: "delete ""HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\{#ProviderClsidPlain}"" /f"; Flags: runhidden; RunOnceId: "RemoveProvider"
+Filename: "{sys}\reg.exe"; Parameters: "delete ""HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\{#ProviderClsid}"" /f"; Flags: runhidden; RunOnceId: "RemoveProvider"
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM GlanceTray.exe /F"; Flags: runhidden; RunOnceId: "StopTray"
 Filename: "{sys}\sc.exe"; Parameters: "stop GlanceService"; Flags: runhidden; RunOnceId: "StopService"
 Filename: "{sys}\timeout.exe"; Parameters: "/t 2 /nobreak"; Flags: runhidden; RunOnceId: "WaitService"
