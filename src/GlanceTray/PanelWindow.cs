@@ -219,7 +219,7 @@ sealed class Group : Border
             row.Cursor = Cursors.Hand;
             row.MouseEnter += (_, _) => row.Background = Theme.GroupHover;
             row.MouseLeave += (_, _) => row.Background = Brushes.Transparent;
-            row.MouseLeftButtonUp += (_, e) => { if (e.OriginalSource is not ToggleSwitch) onClick(); };
+            Theme.OnClick(row, onClick); // a ToggleSwitch inside the row handles its own clicks first
         }
         _rows.Children.Add(row);
     }

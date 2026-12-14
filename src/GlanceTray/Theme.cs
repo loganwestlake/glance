@@ -32,6 +32,27 @@ static class Theme
 
     static Brush Freeze(Brush b) { b.Freeze(); return b; }
 
+    /// <summary>
+    /// Makes any element clickable. The button-down is marked handled so it never reaches the window's
+    /// drag-to-move handler (DragMove swallows the button-up, which used to stop every click from firing).
+    /// The click fires on release only if the pointer is still over the element, like a normal button.
+    /// </summary>
+    public static void OnClick(UIElement element, Action onClick)
+    {
+        element.MouseLeftButtonDown += (_, e) =>
+        {
+            e.Handled = true;
+            if (element.IsEnabled) element.CaptureMouse();
+        };
+        element.MouseLeftButtonUp += (_, e) =>
+        {
+            if (!element.IsMouseCaptured) return;
+            element.ReleaseMouseCapture();
+            e.Handled = true;
+            if (element.IsEnabled && element.IsMouseOver) onClick();
+        };
+    }
+
     public static TextBlock Label(string text, double size = 15, FontWeight? weight = null, Brush? color = null,
         TextAlignment align = TextAlignment.Left) => new()
     {
@@ -61,7 +82,7 @@ static class Theme
         };
         b.MouseEnter += (_, _) => { if (b.IsEnabled) b.Background = primary ? BlueHover : GroupHover; };
         b.MouseLeave += (_, _) => b.Background = primary ? Blue : Brushes.Transparent;
-        b.MouseLeftButtonUp += (_, _) => { if (b.IsEnabled) onClick(); };
+        OnClick(b, onClick);
         b.KeyDown += (_, e) => { if (e.Key is Key.Enter or Key.Space && b.IsEnabled) onClick(); };
         b.IsEnabledChanged += (_, _) => b.Opacity = b.IsEnabled ? 1 : 0.4;
         return b;
@@ -74,7 +95,7 @@ static class Theme
         t.Cursor = Cursors.Hand;
         t.MouseEnter += (_, _) => t.Opacity = 0.75;
         t.MouseLeave += (_, _) => t.Opacity = 1;
-        t.MouseLeftButtonUp += (_, _) => onClick();
+        OnClick(t, onClick);
         return t;
     }
 
@@ -98,7 +119,8 @@ static class Theme
         };
         border.MouseLeftButtonDown += (_, e) =>
         {
-            if (e.ButtonState == MouseButtonState.Pressed && e.OriginalSource is not TextBox) { try { w.DragMove(); } catch (InvalidOperationException) { } }
+            // Clickable elements mark the button-down handled (Theme.OnClick), so this only sees empty areas.
+            if (e.ButtonState == MouseButtonState.Pressed && !e.Handled) { try { w.DragMove(); } catch (InvalidOperationException) { } }
         };
         w.Content = border;
         return border;
@@ -121,7 +143,7 @@ static class Theme
         g.Children.Add(x);
         g.MouseEnter += (_, _) => bg.Fill = GroupHover;
         g.MouseLeave += (_, _) => bg.Fill = Group;
-        g.MouseLeftButtonUp += (_, e) => { e.Handled = true; onClick(); };
+        OnClick(g, onClick);
         return g;
     }
 }

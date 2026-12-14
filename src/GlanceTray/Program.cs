@@ -27,6 +27,9 @@ static class Program
         app.Startup += (_, _) =>
         {
             if (args.Contains("--setup")) tray.OpenSetup(Glance.Core.Appearances.Default);
+            // Used by the UI smoke test in CI to open the other windows for screenshots.
+            if (args.Contains("--panel")) tray.ShowPanel();
+            if (args.Contains("--settings")) tray.OpenSettings();
         };
         return app.Run();
     }
@@ -77,7 +80,7 @@ sealed class TrayApp : IDisposable
         ShowPanel();
     }
 
-    void ShowPanel()
+    public void ShowPanel()
     {
         if (_panel is null)
         {

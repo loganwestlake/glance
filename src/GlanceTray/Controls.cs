@@ -200,7 +200,7 @@ sealed class ToggleSwitch : Border
         };
         Child = _knob;
         Set(on, animate: false);
-        MouseLeftButtonUp += (_, _) => { if (IsEnabled) { Set(!_on, true); Toggled?.Invoke(_on); } };
+        Theme.OnClick(this, () => { Set(!_on, true); Toggled?.Invoke(_on); });
         IsEnabledChanged += (_, _) => Opacity = IsEnabled ? 1 : 0.4;
     }
 
@@ -244,7 +244,7 @@ sealed class Segmented : Border
                 Cursor = Cursors.Hand,
                 Child = Theme.Label(labels[i], 13, FontWeights.SemiBold, null, TextAlignment.Center),
             };
-            item.MouseLeftButtonUp += (_, _) => { Select(idx); Changed?.Invoke(idx); };
+            Theme.OnClick(item, () => { Select(idx); Changed?.Invoke(idx); });
             _items.Add(item);
             grid.Add(item);
         }
