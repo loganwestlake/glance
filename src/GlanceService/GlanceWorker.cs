@@ -33,6 +33,14 @@ sealed class GlanceWorker : BackgroundService
     {
         Paths.EnsureDataDir();
         Log.Write("Glance service started.");
+        // Load the face models now so the first unlock after boot isn't slowed down by it.
+        _ = Task.Run(async () =>
+        {
+            await _cameraLock.WaitAsync(ct);
+            try { _engine ??= new FaceEngine(Paths.Models); }
+            catch (Exception e) { Log.Write($"Model load failed: {e.Message}"); }
+            finally { _cameraLock.Release(); }
+        }, ct);
         return Task.WhenAll(
             Serve(PipeNames.Auth, AuthPipeSecurity(), HandleAuthClient, ct),
             Serve(PipeNames.Control, ControlPipeSecurity(), HandleControlClient, ct));
@@ -110,7 +118,7 @@ sealed class GlanceWorker : BackgroundService
         _ = Task.Run(async () =>
         {
             try { await PipeProtocol.ReadAsync(pipe, cts.Token); } catch { }
-            cts.Cancel();
+            try { cts.Cancel(); } catch (ObjectDisposedException) { }
         });
 
         var result = await RunExclusive(cts.Token, writeStatus: s =>

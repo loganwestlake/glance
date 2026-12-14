@@ -2,6 +2,9 @@ using Glance.Service;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
+// OpenCV's Media Foundation backend can take 5-10 s to open many webcams with hardware transforms on.
+Environment.SetEnvironmentVariable("OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS", "0");
+
 // "GlanceService.exe --wipe" is run by the uninstaller: forget the password and all face data.
 if (args.Contains("--wipe"))
 {

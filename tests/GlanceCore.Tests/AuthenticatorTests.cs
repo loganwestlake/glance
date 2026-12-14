@@ -38,10 +38,11 @@ sealed class FakeVault : ICredentialVault
 {
     public StoredCredential? Stored = new("logan", "LAPTOP", "pw");
     public bool Valid = true;
+    public int VerifyCalls;
     public StoredCredential? Load() => Stored;
     public void Save(StoredCredential c) => Stored = c;
     public void Clear() => Stored = null;
-    public bool Verify(StoredCredential c) => Valid;
+    public bool Verify(StoredCredential c) { VerifyCalls++; return Valid; }
 }
 
 public class AuthenticatorTests
@@ -189,6 +190,57 @@ public class AuthenticatorTests
         Assert.False(r.Success);
         Assert.Equal(AuthReasons.PasswordChanged, r.Reason);
         Assert.Null(r.Password);
+    }
+
+    [Fact]
+    public async Task StalePassword_IsNotRecheckedUntilChanged()
+    {
+        // Every failed check counts toward Windows' account lockout, so a known-stale password is not retried.
+        var (auth, _, vault, st) = Make(MovingMe);
+        vault.Valid = false;
+        Assert.Equal(AuthReasons.PasswordChanged, (await Run(auth, st)).Reason);
+        Assert.Equal(AuthReasons.PasswordChanged, (await Run(auth, st)).Reason);
+        Assert.Equal(AuthReasons.PasswordChanged, (await Run(auth, st)).Reason);
+        Assert.Equal(1, vault.VerifyCalls);
+
+        vault.Stored = new StoredCredential("logan", "LAPTOP", "new-pw");
+        vault.Valid = true;
+        Assert.True((await Run(auth, st)).Success);
+        Assert.Equal(2, vault.VerifyCalls);
+    }
+
+    [Fact]
+    public async Task CameraReadHangs_ReturnsNoCamera_AndDisposesLater()
+    {
+        using var gate = new ManualResetEventSlim(false);
+        var clock = new FakeClock();
+        var sensor = new FakeSensor(clock, _ => { gate.Wait(); return null; });
+        var s = new GlanceSettings();
+        var auth = new Authenticator(() => s, () => Enrolled, new FakeVault(), () => sensor, () => clock.Now, readTimeoutMs: 200);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var r = await auth.AuthenticateAsync(null, _ => { }, default);
+        Assert.Equal(AuthReasons.NoCamera, r.Reason);
+        Assert.True(watch.ElapsedMilliseconds < 2000);
+        Assert.False(sensor.Disposed); // never dispose a camera while a read is still inside it
+        gate.Set();
+        for (int i = 0; i < 50 && !sensor.Disposed; i++) await Task.Delay(20);
+        Assert.True(sensor.Disposed);
+    }
+
+    [Fact]
+    public async Task CancelDuringRead_DoesNotDisposeCameraMidRead()
+    {
+        using var gate = new ManualResetEventSlim(false);
+        var clock = new FakeClock();
+        var sensor = new FakeSensor(clock, _ => { gate.Wait(); return new FaceObservation(null, null); });
+        var s = new GlanceSettings();
+        var auth = new Authenticator(() => s, () => Enrolled, new FakeVault(), () => sensor, () => clock.Now, readTimeoutMs: 5000);
+        using var cts = new CancellationTokenSource(150);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => auth.AuthenticateAsync(null, _ => { }, cts.Token));
+        Assert.False(sensor.Disposed);
+        gate.Set();
+        for (int i = 0; i < 50 && !sensor.Disposed; i++) await Task.Delay(20);
+        Assert.True(sensor.Disposed);
     }
 
     [Fact]

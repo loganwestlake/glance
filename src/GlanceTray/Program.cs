@@ -11,6 +11,7 @@ static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        Environment.SetEnvironmentVariable("OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS", "0"); // fast camera open
         using var mutex = new Mutex(true, @"Local\GlanceTray", out bool first);
         if (!first) return 0; // already running in the tray
 

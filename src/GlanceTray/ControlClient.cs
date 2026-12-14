@@ -19,6 +19,7 @@ static class ControlClient
             using var cts = new CancellationTokenSource(timeoutMs);
             await using var pipe = new NamedPipeClientStream(".", PipeNames.Control, PipeDirection.InOut, PipeOptions.Asynchronous);
             await pipe.ConnectAsync(Math.Min(timeoutMs, 2000), cts.Token);
+            if (!ServerIsService(pipe)) return null; // never send the password to an impostor pipe
             var req = new Request(type, body is null ? null : PipeProtocol.ToElement(body));
             await PipeProtocol.WriteAsync(pipe, req, cts.Token);
             return await PipeProtocol.ReadAsync<Reply>(pipe, cts.Token);
@@ -28,6 +29,23 @@ static class ControlClient
             return null;
         }
     }
+
+    /// <summary>
+    /// Services run in session 0, which ordinary user programs can't start processes in. If GlanceService is
+    /// stopped and another program creates a pipe with the same name, it fails this check.
+    /// </summary>
+    static bool ServerIsService(NamedPipeClientStream pipe)
+    {
+        return GetNamedPipeServerProcessId(pipe.SafePipeHandle, out uint pid)
+            && ProcessIdToSessionId(pid, out uint session)
+            && session == 0;
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool GetNamedPipeServerProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint processId);
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool ProcessIdToSessionId(uint processId, out uint sessionId);
 
     public static async Task<StatusInfo?> GetStatusAsync()
     {
@@ -62,6 +80,25 @@ static class ControlClient
         { Error: { } e } => FriendlyText.ForReason(e),
         _ => "Something went wrong",
     };
+}
+
+/// <summary>Checks that the normal password sign-in is still available as a fallback.</summary>
+static class SystemChecks
+{
+    const string PasswordProvider = "{60b78e88-ead8-445c-9cfd-0b87f74ea6cd}";
+
+    public static bool PasswordSignInRestricted()
+    {
+        try
+        {
+            using var pl = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\PasswordLess\Device");
+            if (pl?.GetValue("DevicePasswordLessBuildVersion") is int v && v == 2) return true;
+            using var pol = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\System");
+            return pol?.GetValue("ExcludedCredentialProviders") is string ex
+                && ex.Contains(PasswordProvider, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception) { return false; }
+    }
 }
 
 /// <summary>"Start Glance with Windows" via the per-user Run key.</summary>

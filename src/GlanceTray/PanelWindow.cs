@@ -133,6 +133,15 @@ sealed class PanelWindow : Window
         }
         _body.Children.Add(face);
 
+        if (SystemChecks.PasswordSignInRestricted())
+        {
+            var warn = new Group();
+            warn.AddRow("Password sign-in is turned off", null, accent: Theme.Red);
+            warn.AddFooter("Windows is set to hide password sign-in on this PC. Make sure you know your PIN as a backup "
+                + "(Settings → Accounts → Sign-in options).");
+            _body.Children.Add(warn);
+        }
+
         var more = new Group();
         more.AddRow("Settings", () => _tray.OpenSettings());
         if (enrolled) more.AddRow("Reset Glance", ConfirmReset, accent: Theme.Red, chevron: false);

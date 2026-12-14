@@ -72,13 +72,23 @@ sealed class LsaCredentialVault : ICredentialVault
         if (status != STATUS_OBJECT_NAME_NOT_FOUND) Check(status);
     }
 
-    /// <summary>Checks the password without starting a session. A wrong password counts toward account lockout.</summary>
+    const int ERROR_LOGON_FAILURE = 1326;
+
+    /// <summary>
+    /// Checks the password without starting a session. A wrong password counts toward account lockout.
+    /// Only "unknown user name or bad password" means wrong: other failures (account locked, network logon
+    /// not allowed by policy…) are left for the real sign-in to report.
+    /// </summary>
     public bool Verify(StoredCredential c)
     {
-        if (!LogonUserW(c.User, c.Domain, c.Password, LOGON32_LOGON_NETWORK, LOGON32_PROVIDER_DEFAULT, out var token))
-            return false;
-        CloseHandle(token);
-        return true;
+        if (LogonUserW(c.User, c.Domain, c.Password, LOGON32_LOGON_NETWORK, LOGON32_PROVIDER_DEFAULT, out var token))
+        {
+            CloseHandle(token);
+            return true;
+        }
+        int err = Marshal.GetLastWin32Error();
+        if (err != ERROR_LOGON_FAILURE) Log.Write($"Password check inconclusive (error {err}); letting sign-in decide.");
+        return err != ERROR_LOGON_FAILURE;
     }
 
     static void Check(uint ntStatus)

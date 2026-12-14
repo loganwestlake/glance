@@ -17,10 +17,14 @@ public sealed class Authenticator
     readonly Func<IFaceSensor> _sensorFactory;
     readonly Func<long> _nowMs;
     readonly Action<string>? _log;
+    readonly int _readTimeoutMs;
+    StoredCredential? _staleCredential; // failed LogonUser once; don't feed it to the lockout counter again
 
     public Authenticator(Func<GlanceSettings> settings, Func<IReadOnlyList<FaceTemplate>> templates,
-        ICredentialVault vault, Func<IFaceSensor> sensorFactory, Func<long> nowMs, Action<string>? log = null)
+        ICredentialVault vault, Func<IFaceSensor> sensorFactory, Func<long> nowMs, Action<string>? log = null,
+        int readTimeoutMs = 3000)
     {
+        _readTimeoutMs = readTimeoutMs;
         _settings = settings;
         _templates = templates;
         _vault = vault;
@@ -42,6 +46,7 @@ public sealed class Authenticator
         var templates = _templates();
         var credential = _vault.Load();
         if (templates.Count == 0 || credential is null) return Fail(AuthReasons.NotEnrolled);
+        if (credential == _staleCredential) return Fail(AuthReasons.PasswordChanged);
 
         string? lastMessage = null;
         void Status(string state, string msg)
@@ -51,7 +56,8 @@ public sealed class Authenticator
             onStatus(new AuthStatus(state, msg));
         }
 
-        using var sensor = _sensorFactory();
+        var sensor = _sensorFactory();
+        Task<FaceObservation?>? stuckRead = null;
         try
         {
             if (!sensor.TryOpen(settings.CameraIndex)) return Fail(AuthReasons.NoCamera);
@@ -68,7 +74,18 @@ public sealed class Authenticator
             while (_nowMs() < deadline)
             {
                 ct.ThrowIfCancellationRequested();
-                var obs = sensor.Next();
+                // Camera drivers can block inside a read for many seconds: bound it.
+                var read = Task.Run(sensor.Next);
+                bool finished;
+                try { finished = read.Wait(_readTimeoutMs, ct); }
+                catch (OperationCanceledException) { stuckRead = read.IsCompleted ? null : read; throw; }
+                if (!finished)
+                {
+                    stuckRead = read;
+                    _log?.Invoke("Camera read timed out.");
+                    return Fail(AuthReasons.NoCamera);
+                }
+                var obs = read.Result;
                 if (obs is null) return Fail(AuthReasons.NoCamera);
                 if (obs.Face is null || obs.Embedding is null) continue;
                 sawFace = true;
@@ -95,7 +112,11 @@ public sealed class Authenticator
                 if (!challengeDone) { Status("turn", MsgTurn); continue; }
 
                 Status("unlock", MsgUnlocking);
-                if (!_vault.Verify(credential)) return Fail(AuthReasons.PasswordChanged);
+                if (!_vault.Verify(credential))
+                {
+                    _staleCredential = credential;
+                    return Fail(AuthReasons.PasswordChanged);
+                }
                 return new AuthResult(true, AuthReasons.Ok, credential.User, credential.Domain, credential.Password);
             }
 
@@ -111,6 +132,12 @@ public sealed class Authenticator
         {
             _log?.Invoke($"Authentication error: {e.GetType().Name}: {e.Message}");
             return Fail(AuthReasons.Error);
+        }
+        finally
+        {
+            // Never dispose the camera while a read is still running inside it.
+            if (stuckRead is null) sensor.Dispose();
+            else stuckRead.ContinueWith(_ => sensor.Dispose(), TaskScheduler.Default);
         }
     }
 
