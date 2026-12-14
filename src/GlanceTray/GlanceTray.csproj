@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>Glance.Tray</RootNamespace>
+    <AssemblyName>GlanceTray</AssemblyName>
+    <ApplicationIcon>Assets\glance.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <StartupObject>Glance.Tray.Program</StartupObject>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <!-- The UI is written in C# only (no XAML), so it builds the normal way on Windows and, for compile
+       checks, against the WPF reference assemblies on Linux, where the WindowsDesktop SDK is unavailable. -->
+  <PropertyGroup Condition="'$(OS)' == 'Windows_NT'">
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(OS)' != 'Windows_NT'">
+    <PackageDownload Include="Microsoft.WindowsDesktop.App.Ref" Version="[8.0.34]" />
+    <Reference Include="$(NuGetPackageRoot)microsoft.windowsdesktop.app.ref/8.0.34/ref/net8.0/*.dll" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.14.0.20261127" />
+    <ProjectReference Include="..\GlanceCore\GlanceCore.csproj" />
+    <EmbeddedResource Include="Assets\glance.ico" LogicalName="glance.ico" />
+  </ItemGroup>
+
+</Project>
