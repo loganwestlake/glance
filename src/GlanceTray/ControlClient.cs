@@ -60,14 +60,18 @@ static class ControlClient
             why = $"no server pid (error {System.Runtime.InteropServices.Marshal.GetLastWin32Error()})";
             return false;
         }
-        // OLD CHECK (kept for one commit to prove the end-to-end test catches it).
-        bool okSession = ProcessIdToSessionId(pid, out uint session) && session == 0;
-        why = $"pid {pid} ProcessIdToSessionId -> {okSession} (error {System.Runtime.InteropServices.Marshal.GetLastWin32Error()})";
-        return okSession;
+        try
+        {
+            using var p = System.Diagnostics.Process.GetProcessById((int)pid);
+            why = $"pid {pid} session {p.SessionId}";
+            return p.SessionId == 0;
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            why = $"pid {pid}: {e.Message}";
+            return false;
+        }
     }
-
-    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
-    static extern bool ProcessIdToSessionId(uint processId, out uint sessionId);
 
     [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
     static extern bool GetNamedPipeServerProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint processId);
