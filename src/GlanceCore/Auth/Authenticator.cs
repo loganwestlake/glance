@@ -6,6 +6,7 @@ public sealed class Authenticator
     public const string MsgLooking = "Looking for you…";
     public const string MsgMove = "Move your head slightly";
     public const string MsgTurn = "Turn your head slightly left";
+    public const string MsgPhoto = "Checking it's really you…";
     public const string MsgUnlocking = "Unlocking…";
 
     const int AbsenceWarmupFrames = 10; // first frames are often dark while exposure settles
@@ -70,8 +71,9 @@ public sealed class Authenticator
 
             long deadline = _nowMs() + Math.Clamp(timeoutMs ?? settings.AttemptTimeoutMs, 1000, 15000);
             var scores = new List<float>();
+            var spoofScores = new List<float>();
             var liveness = new LivenessAnalyzer();
-            bool sawFace = false, matched = false, live = false;
+            bool sawFace = false, matched = false, spoofOk = true;
             bool headTurn = settings.HeadTurnCheck; // opt-in; most users unlock without moving
             var neutral = new List<float>();
             bool turned = false, challengeDone = !headTurn;
@@ -108,9 +110,11 @@ public sealed class Authenticator
                 sawFace = true;
 
                 scores.Add(TemplateStore.BestScore(obs.Embedding, templates));
+                spoofScores.Add(obs.SpoofScore);
                 liveness.Add(obs.Face.Landmarks);
                 matched = FaceMatcher.Decide(scores, settings.Strictness);
-                live = !settings.RequireLiveness || liveness.IsLive;
+                // Passive anti-photo: no movement required, just how the face looks (texture, glare, screen pattern).
+                spoofOk = !settings.RequireLiveness || AntiSpoof.LooksReal(spoofScores, (float)settings.SpoofThreshold);
 
                 if (headTurn && !challengeDone)
                 {
@@ -123,12 +127,15 @@ public sealed class Authenticator
                         else if (turned && d <= ChallengeReturn) challengeDone = true;
                     }
                 }
+                // The turn must come from a real 3D head: a flat photo waved around stays planar (not live).
+                bool turnOk = !headTurn || (challengeDone && liveness.IsLive);
 
                 if (!matched) continue;
-                if (!live) { Status("move", MsgMove); continue; }
-                if (!challengeDone) { Status("turn", MsgTurn); continue; }
+                if (!spoofOk) { Status("photo", MsgPhoto); continue; }
+                if (!turnOk) { Status("turn", MsgTurn); continue; }
 
                 Status("unlock", MsgUnlocking);
+                LogSpoof(spoofScores);
                 if (!_vault.Verify(credential))
                 {
                     _staleCredential = credential;
@@ -137,9 +144,12 @@ public sealed class Authenticator
                 return new AuthResult(true, AuthReasons.Ok, credential.User, credential.Domain, credential.Password);
             }
 
+            LogSpoof(spoofScores);
             if (!absenceSeen && sawPresent) return Fail(AuthReasons.Present);
             if (!sawFace) return Fail(AuthReasons.NoFace);
-            if (matched) return Fail(AuthReasons.LivenessFailed);
+            if (matched && settings.RequireLiveness && !AntiSpoof.LooksReal(spoofScores, (float)settings.SpoofThreshold))
+                return Fail(AuthReasons.PhotoDetected);
+            if (matched) return Fail(AuthReasons.LivenessFailed); // head-turn not completed
             return Fail(AuthReasons.NotRecognized);
         }
         catch (OperationCanceledException)
@@ -160,4 +170,13 @@ public sealed class Authenticator
     }
 
     static AuthResult Fail(string reason) => new(false, reason);
+
+    /// <summary>Logs the anti-photo scores of an attempt (no images, no identity) for calibration.</summary>
+    void LogSpoof(List<float> spoofScores)
+    {
+        var s = spoofScores.Where(float.IsFinite).ToArray();
+        if (s.Length == 0 || _log is null) return;
+        Array.Sort(s);
+        _log($"anti-photo: n={s.Length} min={s[0]:0.00} median={s[s.Length / 2]:0.00} max={s[^1]:0.00}");
+    }
 }

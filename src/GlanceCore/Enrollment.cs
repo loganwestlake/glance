@@ -91,6 +91,7 @@ public static class FriendlyText
         AuthReasons.Timeout => "Took too long — try again",
         AuthReasons.PasswordChanged => "Your password changed — open Glance to update it",
         AuthReasons.PasswordWrong => "That password didn't work",
+        AuthReasons.PhotoDetected => "That looked like a photo, not a real face",
         _ => "Something went wrong",
     };
 }

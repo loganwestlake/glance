@@ -1,8 +1,8 @@
 namespace Glance.Core.Auth;
 
-/// <summary>One processed camera frame: the primary face (if any) and its embedding.
-/// FrameOk is false when the camera dropped the frame (nothing was seen either way).</summary>
-public sealed record FaceObservation(DetectedFace? Face, float[]? Embedding, bool FrameOk = true)
+/// <summary>One processed camera frame: the primary face (if any), its embedding, and how much it looks like
+/// a photo/screen (0 real … 1 fake; NaN = not measured). FrameOk is false when the camera dropped the frame.</summary>
+public sealed record FaceObservation(DetectedFace? Face, float[]? Embedding, bool FrameOk = true, float SpoofScore = float.NaN)
 {
     public static readonly FaceObservation Dropped = new(null, null, false);
 }

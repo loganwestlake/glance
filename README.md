@@ -57,6 +57,16 @@ on the Glance option always starts a scan.
 | Tray icon, right click | Open, Test, Settings, Quit |
 | Settings | How strict the match is (Low / Standard / High), anti-photo check, optional head-turn check, start scanning automatically, which camera, scan time, update your Windows password, start with Windows |
 
+**Is it unlocking for the wrong people or a photo?**
+
+- **Other people (even family):** raise **Settings → How strict** to High. Higher is pickier about it being you.
+- **A photo or a phone screen:** the **anti-photo check** (Settings, on by default) looks at texture, glare and
+  screen patterns to spot a fake — no movement needed. It catches obvious photos and screens but is not perfect:
+  a high-quality print in good light, or a video of you, can still beat a regular webcam. For the toughest cases
+  turn on **Ask me to turn my head**, or use a Windows Hello infrared camera.
+- **Calibrate it:** run `GlanceTray.exe --spoofcheck` (or Glance tray → it's also logged on every attempt in
+  `C:\ProgramData\Glance\logs`). Check your real face, then a photo of yourself, and compare the scores.
+
 **Changed your Windows password?** The lock screen will say *"Your password changed — open Glance to update
 it."* Sign in with your PIN, then use **Settings → Update Windows Password**.
 

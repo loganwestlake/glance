@@ -44,7 +44,9 @@ sealed class OpenCvFaceSensor : IFaceSensor
         _failedReads = 0;
         var face = FaceGeometry.SelectPrimaryFace(_engine.Detect(_frame), _frame.Width);
         if (face is null) return new FaceObservation(null, null);
-        return new FaceObservation(face, _engine.Embed(_frame, face));
+        float spoof = float.NaN;
+        try { spoof = _engine.SpoofScore(_frame, face); } catch (Exception) { /* a bad crop just skips the cue */ }
+        return new FaceObservation(face, _engine.Embed(_frame, face), SpoofScore: spoof);
     }
 
     public void Dispose()

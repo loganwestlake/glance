@@ -52,6 +52,7 @@ namespace glance_text
         if (reason == L"NoFace") return L"No face found — Try Again or use your PIN";
         if (reason == L"NotRecognized") return L"Face not recognized — Try Again or use your PIN";
         if (reason == L"LivenessFailed") return L"Move your head slightly, then Try Again";
+        if (reason == L"PhotoDetected") return L"That looked like a photo \u2014 Try Again or use your PIN";
         if (reason == L"NoCamera") return L"Camera unavailable — use your PIN";
         if (reason == L"Disabled" || reason == L"NotEnrolled") return L"Glance isn't set up — use your PIN";
         if (reason == L"PasswordChanged") return kPasswordChanged;

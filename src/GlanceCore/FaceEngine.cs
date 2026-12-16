@@ -87,6 +87,54 @@ public sealed class FaceEngine : IDisposable
         return feature;
     }
 
+    /// <summary>Passive anti-spoof reading for the face region of this frame (0 real … 1 photo/screen).</summary>
+    public float SpoofScore(Mat bgr, DetectedFace face) => AntiSpoof.Score(ExtractSpoofFeatures(bgr, face));
+
+    /// <summary>Texture, glare, colour and moiré cues over the face box. Clamped to the frame.</summary>
+    public SpoofFeatures ExtractSpoofFeatures(Mat bgr, DetectedFace face)
+    {
+        var b = face.Box;
+        int x = Math.Clamp((int)b.X, 0, bgr.Width - 1);
+        int y = Math.Clamp((int)b.Y, 0, bgr.Height - 1);
+        int w = Math.Clamp((int)b.Width, 1, bgr.Width - x);
+        int h = Math.Clamp((int)b.Height, 1, bgr.Height - y);
+        using var crop = new Mat(bgr, new OpenCvSharp.Rect(x, y, w, h));
+        // Work at a fixed size so the numbers don't depend on how close the face is.
+        using var norm = crop.Resize(new CvSize(128, 128), interpolation: InterpolationFlags.Area);
+
+        using var gray = norm.CvtColor(ColorConversionCodes.BGR2GRAY);
+        using var lap = new Mat();
+        Cv2.Laplacian(gray, lap, MatType.CV_64F);
+        Cv2.MeanStdDev(lap, out _, out var lapStd, null!);
+        float sharpness = (float)(lapStd.Val0 * lapStd.Val0);
+
+        using var hsv = norm.CvtColor(ColorConversionCodes.BGR2HSV);
+        var ch = hsv.Split();
+        try
+        {
+            Cv2.MeanStdDev(ch[1], out _, out var satStd, null!);
+            // Specular: bright (V high) and washed-out (S low).
+            using var bright = ch[2].Threshold(220, 1, ThresholdTypes.Binary);
+            using var lowSat = ch[1].Threshold(40, 1, ThresholdTypes.BinaryInv);
+            using var glare = bright.Mul(lowSat).ToMat();
+            float specularRatio = (float)(Cv2.Sum(glare).Val0 / (128.0 * 128.0));
+
+            // Moiré proxy: energy left after a blur (high-frequency), relative to overall contrast.
+            using var blur = gray.GaussianBlur(new CvSize(3, 3), 0);
+            using var high = new Mat();
+            Cv2.Absdiff(gray, blur, high);
+            Cv2.MeanStdDev(high, out var highMean, out _, null!);
+            Cv2.MeanStdDev(gray, out _, out var grayStd, null!);
+            float screenEnergy = grayStd.Val0 > 1 ? (float)(highMean.Val0 / grayStd.Val0) : 0f;
+
+            return new SpoofFeatures(sharpness, specularRatio, (float)satStd.Val0, screenEnergy);
+        }
+        finally
+        {
+            foreach (var c in ch) c.Dispose();
+        }
+    }
+
     public void Dispose()
     {
         _detector?.Dispose();

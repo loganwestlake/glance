@@ -66,11 +66,14 @@ public class AuthenticatorTests
         return new Landmarks(p[0], p[1], p[2], p[3], p[4]);
     }
 
-    static FaceObservation Obs(float[] emb, float yaw) =>
-        new(new DetectedFace(new RectangleF(200, 100, 200, 200), Head(yaw), 0.95f), emb);
+    static FaceObservation Obs(float[] emb, float yaw, float spoof = float.NaN) =>
+        new(new DetectedFace(new RectangleF(200, 100, 200, 200), Head(yaw), 0.95f), emb, SpoofScore: spoof);
 
     static readonly float[] Wobble = { 0, 3, 6, 9, 6, 3, 0, -3, -6, -9 };
     static FaceObservation MovingMe(int i) => Obs(Me, Wobble[i % Wobble.Length]);
+    // A photo of me: recognised as me, but every frame scores as fake (0.8).
+    static FaceObservation PhotoOfMe(int i) => Obs(Me, Wobble[i % Wobble.Length], spoof: 0.8f);
+    static FaceObservation RealMe(int i) => Obs(Me, Wobble[i % Wobble.Length], spoof: 0.05f);
 
     static (Authenticator auth, FakeSensor sensor, FakeVault vault, List<AuthStatus> statuses) Make(
         Func<int, FaceObservation?> frames, GlanceSettings? settings = null, IReadOnlyList<FaceTemplate>? templates = null)
@@ -141,19 +144,27 @@ public class AuthenticatorTests
     }
 
     [Fact]
-    public async Task Authenticate_StillPhotoOfMe_ReturnsLivenessFailed()
+    public async Task Authenticate_StillPhotoOfMe_IsRejectedByAntiPhoto()
     {
-        var (auth, _, _, st) = Make(_ => Obs(Me, 0));
+        // A motionless photo is now caught by how it looks (anti-photo score), not by requiring movement.
+        var (auth, _, _, st) = Make(_ => Obs(Me, 0, spoof: 0.85f));
         var r = await Run(auth, st);
-        Assert.Equal(AuthReasons.LivenessFailed, r.Reason);
+        Assert.Equal(AuthReasons.PhotoDetected, r.Reason);
         Assert.Null(r.Password);
-        Assert.Contains(st, s => s.Message == "Move your head slightly");
     }
 
     [Fact]
-    public async Task Authenticate_StillFace_LivenessOff_ReturnsOk()
+    public async Task Authenticate_StillRealFace_Unlocks()
     {
-        var (auth, _, _, st) = Make(_ => Obs(Me, 0), new GlanceSettings { RequireLiveness = false });
+        // A motionless real face must unlock — we never force the user to move.
+        var (auth, _, _, st) = Make(_ => Obs(Me, 0, spoof: 0.05f));
+        Assert.True((await Run(auth, st)).Success);
+    }
+
+    [Fact]
+    public async Task Authenticate_StillPhoto_AntiPhotoOff_ReturnsOk()
+    {
+        var (auth, _, _, st) = Make(_ => Obs(Me, 0, spoof: 0.9f), new GlanceSettings { RequireLiveness = false });
         Assert.True((await Run(auth, st)).Success);
     }
 
@@ -277,6 +288,40 @@ public class AuthenticatorTests
         // Cameras often deliver a few dark frames while exposure settles; those must not count as "user left".
         var (auth, _, _, st) = Make(i => i < 8 ? new FaceObservation(null, null) : MovingMe(i));
         Assert.Equal(AuthReasons.Present, (await RunAbsence(auth, st)).Reason);
+    }
+
+    [Fact]
+    public async Task PhotoOfMe_IsRejected_NoMovementNeeded()
+    {
+        var (auth, _, vault, st) = Make(PhotoOfMe); // default settings: anti-photo on, no head turn
+        var r = await Run(auth, st);
+        Assert.False(r.Success);
+        Assert.Equal(AuthReasons.PhotoDetected, r.Reason);
+        Assert.Equal(0, vault.VerifyCalls); // never even reaches the password
+        Assert.Contains(st, s => s.Message == "Checking it's really you…");
+    }
+
+    [Fact]
+    public async Task RealFace_PassesAntiPhoto_UnlocksWithoutMoving()
+    {
+        var (auth, _, _, st) = Make(RealMe);
+        Assert.True((await Run(auth, st)).Success);
+    }
+
+    [Fact]
+    public async Task AntiPhotoOff_PhotoUnlocks()
+    {
+        var (auth, _, _, st) = Make(PhotoOfMe, new GlanceSettings { RequireLiveness = false });
+        Assert.True((await Run(auth, st)).Success);
+    }
+
+    [Fact]
+    public async Task StricterSpoofThreshold_RejectsBorderlineFrame()
+    {
+        var borderline = (Func<int, FaceObservation?>)(i => Obs(Me, Wobble[i % Wobble.Length], spoof: 0.5f));
+        Assert.True((await Run(Make(borderline).auth, new List<AuthStatus>())).Success);          // lenient default (0.6)
+        var strict = Make(borderline, new GlanceSettings { SpoofThreshold = 0.4 });
+        Assert.Equal(AuthReasons.PhotoDetected, (await Run(strict.auth, strict.statuses)).Reason); // stricter
     }
 
     [Fact]

@@ -12,6 +12,7 @@ static class Program
     static int Main(string[] args)
     {
         Environment.SetEnvironmentVariable("OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS", "0"); // fast camera open
+        if (args.Contains("--spoofcheck")) { Environment.SetEnvironmentVariable("OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS", "0"); var a = new Application(); int rc = 0; a.Startup += (_, _) => { rc = SpoofCheck.Run(); a.Shutdown(); }; a.Run(); return rc; }
         int st = Array.IndexOf(args, "--selftest");
         if (st >= 0 && st + 1 < args.Length) return SelfTest.Run(args[st + 1]);
 

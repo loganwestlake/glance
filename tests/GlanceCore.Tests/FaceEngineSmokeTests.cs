@@ -32,3 +32,23 @@ public class FaceEngineSmokeTests
     public void MissingModels_Throws() =>
         Assert.Throws<FileNotFoundException>(() => new FaceEngine(Path.GetTempPath()));
 }
+
+public class AntiSpoofEngineSmokeTests
+{
+    static string? Models => Environment.GetEnvironmentVariable("GLANCE_MODELS");
+
+    [Fact]
+    public void SpoofScore_OnSyntheticFrame_IsFinite_AndInRange()
+    {
+        if (Models is null) return;
+        using var engine = new Glance.Core.FaceEngine(Models);
+        using var frame = new OpenCvSharp.Mat(480, 640, OpenCvSharp.MatType.CV_8UC3, OpenCvSharp.Scalar.All(120));
+        OpenCvSharp.Cv2.Randu(frame, OpenCvSharp.Scalar.All(0), OpenCvSharp.Scalar.All(255));
+        var face = new Glance.Core.DetectedFace(new System.Drawing.RectangleF(200, 150, 240, 240),
+            new Glance.Core.Landmarks(new(260, 220), new(380, 220), new(320, 300), new(275, 360), new(365, 360)), 0.9f);
+        var f = engine.ExtractSpoofFeatures(frame, face);
+        Assert.True(float.IsFinite(f.Sharpness) && float.IsFinite(f.SpecularRatio)
+            && float.IsFinite(f.SaturationStd) && float.IsFinite(f.ScreenEnergy));
+        Assert.InRange(engine.SpoofScore(frame, face), 0f, 1f);
+    }
+}
