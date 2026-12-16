@@ -60,26 +60,32 @@ public class FaceMatcherTests
         Assert.Equal(0f, FaceMatcher.Cosine(new[] { 0f, 0f }, new[] { 0f, 1f }));
 
     [Fact]
-    public void Thresholds_MatchSpec()
+    public void Thresholds_AreStrict()
     {
-        Assert.Equal(0.30f, FaceMatcher.Threshold(Strictness.Low));
-        Assert.Equal(0.363f, FaceMatcher.Threshold(Strictness.Standard));
-        Assert.Equal(0.42f, FaceMatcher.Threshold(Strictness.High));
+        // Raised to keep out family members, who score higher than strangers but below these bars.
+        Assert.Equal(0.38f, FaceMatcher.Threshold(Strictness.Low));
+        Assert.Equal(0.46f, FaceMatcher.Threshold(Strictness.Standard));
+        Assert.Equal(0.52f, FaceMatcher.Threshold(Strictness.High));
     }
 
     [Fact]
-    public void Decide_ThreeOfBestFive_Accepts() =>
-        Assert.True(FaceMatcher.Decide(new[] { 0.5f, 0.5f, 0.5f, 0.1f, 0.1f }, Strictness.Standard));
+    public void Decide_FourOfBestSix_Accepts() =>
+        Assert.True(FaceMatcher.Decide(new[] { 0.5f, 0.5f, 0.5f, 0.5f, 0.1f, 0.1f }, Strictness.Standard));
 
     [Fact]
-    public void Decide_TwoOfFive_Rejects() =>
-        Assert.False(FaceMatcher.Decide(new[] { 0.5f, 0.5f, 0.1f, 0.1f, 0.1f }, Strictness.Standard));
+    public void Decide_ThreeOfSix_Rejects() =>
+        Assert.False(FaceMatcher.Decide(new[] { 0.5f, 0.5f, 0.5f, 0.1f, 0.1f, 0.1f }, Strictness.Standard));
 
     [Fact]
-    public void Decide_FewerThanThreeFrames_Rejects() =>
-        Assert.False(FaceMatcher.Decide(new[] { 0.9f, 0.9f }, Strictness.Low));
+    public void Decide_FewerThanFourFrames_Rejects() =>
+        Assert.False(FaceMatcher.Decide(new[] { 0.9f, 0.9f, 0.9f }, Strictness.Low));
 
     [Fact]
-    public void Decide_UsesBestFiveOfMany() =>
-        Assert.True(FaceMatcher.Decide(new[] { 0.1f, 0.1f, 0.1f, 0.1f, 0.4f, 0.4f, 0.4f, 0.1f }, Strictness.Standard));
+    public void Decide_BrotherNearMiss_Rejects() =>
+        // A sibling: close, but not over the Standard bar.
+        Assert.False(FaceMatcher.Decide(new[] { 0.44f, 0.43f, 0.45f, 0.44f, 0.42f, 0.43f }, Strictness.Standard));
+
+    [Fact]
+    public void Decide_UsesBestSixOfMany() =>
+        Assert.True(FaceMatcher.Decide(new[] { 0.1f, 0.1f, 0.1f, 0.5f, 0.5f, 0.5f, 0.5f, 0.1f }, Strictness.Standard));
 }

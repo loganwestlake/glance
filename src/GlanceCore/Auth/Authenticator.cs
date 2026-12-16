@@ -1,6 +1,6 @@
 namespace Glance.Core.Auth;
 
-/// <summary>Runs one face unlock attempt: camera → match → liveness → (High) head-turn challenge → credential.</summary>
+/// <summary>Runs one face unlock attempt: camera → match → passive liveness → optional head-turn → credential.</summary>
 public sealed class Authenticator
 {
     public const string MsgLooking = "Looking for you…";
@@ -72,9 +72,9 @@ public sealed class Authenticator
             var scores = new List<float>();
             var liveness = new LivenessAnalyzer();
             bool sawFace = false, matched = false, live = false;
-            bool high = settings.Strictness == Strictness.High;
+            bool headTurn = settings.HeadTurnCheck; // opt-in; most users unlock without moving
             var neutral = new List<float>();
-            bool turned = false, challengeDone = !high;
+            bool turned = false, challengeDone = !headTurn;
             bool absenceSeen = !requireAbsenceFirst, sawPresent = false;
             int goodFrames = 0, noFaceRun = 0;
 
@@ -112,7 +112,7 @@ public sealed class Authenticator
                 matched = FaceMatcher.Decide(scores, settings.Strictness);
                 live = !settings.RequireLiveness || liveness.IsLive;
 
-                if (high && !challengeDone)
+                if (headTurn && !challengeDone)
                 {
                     float yaw = FaceGeometry.EstimatePose(obs.Face.Landmarks).Yaw;
                     if (neutral.Count < 3) neutral.Add(yaw);

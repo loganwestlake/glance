@@ -66,10 +66,12 @@ sealed class SettingsWindow : Window
         var sec = new Group();
         var strict = new Segmented(new[] { "Low", "Standard", "High" }, (int)_s.Strictness) { Width = 230 };
         strict.Changed += i => Save(_s with { Strictness = (Strictness)i });
-        sec.AddRow("Match", null, strict);
-        sec.AddRow("Movement Check", null, Switch(_s.RequireLiveness, v => _s with { RequireLiveness = v }));
-        sec.AddFooter("Movement Check helps stop a photo of you from unlocking your PC. High also asks you to turn your head. "
-            + "A webcam can't be as secure as an iPhone or Windows Hello camera.");
+        sec.AddRow("How strict", null, strict);
+        sec.AddRow("Anti-photo check", null, Switch(_s.RequireLiveness, v => _s with { RequireLiveness = v }));
+        sec.AddRow("Ask me to turn my head", null, Switch(_s.HeadTurnCheck, v => _s with { HeadTurnCheck = v }));
+        sec.AddFooter("Higher strictness is pickier about it being you — if it stops recognizing you, lower it or redo setup. "
+            + "The anti-photo check works without you moving. The head-turn check is extra security but asks you to move; "
+            + "it's off by default. A webcam can't be as secure as an iPhone or Windows Hello camera.");
         _content.Children.Add(sec);
 
         _content.Children.Add(Caption("Camera"));

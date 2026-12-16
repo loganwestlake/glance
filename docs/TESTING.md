@@ -43,7 +43,9 @@ needs real Windows, a real camera, and the real lock screen is checked by hand w
 - [ ] Stop the service (`sc stop GlanceService` as admin) → lock screen says "Glance isn't running — use your PIN".
 - [ ] Change your Windows password → the lock screen says "Your password changed — open Glance to update it";
       the PIN works; Settings → Update Windows Password fixes it.
-- [ ] High strictness asks "Turn your head slightly left" and unlocks after you turn.
+- [ ] High strictness unlocks **without** asking you to move your head.
+- [ ] Your mom/brother (or another person) does NOT unlock it at Standard or High.
+- [ ] Settings → "Ask me to turn my head" ON: it asks "Turn your head slightly left" and unlocks after you turn.
 
 ## Uninstall
 - [ ] Settings → Apps → Glance → Uninstall. The lock screen option is gone after the next lock.

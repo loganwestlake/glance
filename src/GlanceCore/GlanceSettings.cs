@@ -9,6 +9,8 @@ public sealed record GlanceSettings
     public bool Enabled { get; init; } = true;
     public Strictness Strictness { get; init; } = Strictness.Standard;
     public bool RequireLiveness { get; init; } = true;
+    /// <summary>Opt-in extra check that asks the user to turn their head. Off by default (needs no movement otherwise).</summary>
+    public bool HeadTurnCheck { get; init; } = false;
     public bool AutoAttempt { get; init; } = true;
     public int AttemptTimeoutMs { get; init; } = 4000;
     public int CameraIndex { get; init; } = 0;

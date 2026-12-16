@@ -55,7 +55,7 @@ on the Glance option always starts a scan.
 |---|---|
 | Tray icon, left click | On/off switch, set up an alternate appearance (glasses, hat…), Test Glance, Settings, Reset |
 | Tray icon, right click | Open, Test, Settings, Quit |
-| Settings | Match strictness (Low / Standard / High), Movement Check, start scanning automatically, which camera, scan time, update your Windows password, start with Windows |
+| Settings | How strict the match is (Low / Standard / High), anti-photo check, optional head-turn check, start scanning automatically, which camera, scan time, update your Windows password, start with Windows |
 
 **Changed your Windows password?** The lock screen will say *"Your password changed — open Glance to update
 it."* Sign in with your PIN, then use **Settings → Update Windows Password**.

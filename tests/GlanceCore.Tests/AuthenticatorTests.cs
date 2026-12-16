@@ -280,21 +280,36 @@ public class AuthenticatorTests
     }
 
     [Fact]
-    public async Task High_RequiresHeadTurnChallenge()
+    public async Task High_UnlocksWithoutMoving()
     {
-        // Wobble of ±9° is live, but never turns far enough for the challenge.
+        // Strict matching must not force any head movement: a tiny wobble still unlocks.
         var (auth, _, _, st) = Make(MovingMe, new GlanceSettings { Strictness = Strictness.High });
+        Assert.True((await Run(auth, st)).Success);
+        Assert.DoesNotContain(st, s => s.Message == "Turn your head slightly left");
+    }
+
+    [Fact]
+    public async Task HeadTurnCheck_Off_ByDefault()
+    {
+        Assert.False(new GlanceSettings().HeadTurnCheck);
+    }
+
+    [Fact]
+    public async Task HeadTurnCheck_On_RequiresTurn()
+    {
+        // Only when the user opts in: a small wobble never turns far enough.
+        var (auth, _, _, st) = Make(MovingMe, new GlanceSettings { HeadTurnCheck = true });
         var r = await Run(auth, st);
         Assert.False(r.Success);
         Assert.Contains(st, s => s.Message == "Turn your head slightly left");
     }
 
     [Fact]
-    public async Task High_TurnAndReturn_ReturnsOk()
+    public async Task HeadTurnCheck_On_TurnAndReturn_ReturnsOk()
     {
         float[] turn = { 0, 0, 0, 0, 0, 5, 10, 20, 30, 35, 30, 20, 10, 5, 0, 0, 0, 0 };
         var (auth, _, _, st) = Make(i => Obs(Me, turn[Math.Min(i, turn.Length - 1)]),
-            new GlanceSettings { Strictness = Strictness.High });
+            new GlanceSettings { HeadTurnCheck = true });
         Assert.True((await Run(auth, st)).Success);
     }
 
